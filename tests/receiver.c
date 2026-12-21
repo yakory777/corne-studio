@@ -1,6 +1,28 @@
 #include <assert.h>
 #include "../firmware/src/split_rgb.h"
 int main(void) {
+    uint8_t cmd[FX_PACKET];
+    struct fx_config f={231,4,100,100,3,1,1}, dst={0};
+    uint32_t phase=0;
+    for (;f.mode<FX_COUNT;f.mode++) {
+        fx_encode(cmd,&f,0xfedcba98u);
+        assert(fx_decode(cmd,sizeof(cmd),&dst,&phase));
+        assert(dst.hue==231 && dst.mode==f.mode && dst.sat==100 && dst.bright==100);
+        assert(dst.speed==3 && dst.enabled && phase==0xfedcba98u);
+        for(int i=0;i<27;i++) {
+            uint8_t ref[3], out[3];
+            fx_pixel(&f,1,i,phase,ref);
+            fx_pixel(&dst,1,i,phase,out);
+            assert(!memcmp(ref,out,3));
+        }
+    }
+    assert(!fx_decode(cmd,FX_PACKET-1,&dst,&phase));
+    cmd[7]=0;
+    assert(!fx_decode(cmd,FX_PACKET,&dst,&phase));
+    cmd[7]=3; cmd[2]=FX_COUNT;
+    assert(!fx_decode(cmd,FX_PACKET,&dst,&phase));
+    cmd[2]=4; cmd[6]=101;
+    assert(!fx_decode(cmd,FX_PACKET,&dst,&phase));
     struct rgb_assembly a = {0};
     uint8_t packet[RGB_BYTES + 2] = {0};
     for (int room = 1; room <= RGB_BYTES; room++) {

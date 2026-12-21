@@ -10,14 +10,13 @@ static void fx_tick(struct k_work *w) {
     if (fx.mode < 4 || host_led_mode || !fx.enabled) return;
     BUILD_ASSERT(CT_NLEDS == 27, "Corne Studio requires 27 LEDs per side");
     if (!device_is_ready(strip)) return;
-    uint8_t other[RGB_BYTES], color[3];
+    uint8_t color[3];
     int right = IS_ENABLED(CONFIG_SHIELD_CORNE_RIGHT);
     for (int i=0;i<CT_NLEDS;i++) {
         fx_pixel(&fx, right, i, fx_phase, color);
-        fx_pixel(&fx, !right, i, fx_phase, other+3*i);
         px[i]=(struct led_rgb){.r=color[0],.g=color[1],.b=color[2]};
     }
-    split_rgb_send(other);
+    split_rgb_effect(&fx, fx_phase);
     led_flush();
     fx_phase += fx.speed * 2;
     k_work_schedule(&fx_work, K_MSEC(fx.mode < 8 ? 350 : 50));

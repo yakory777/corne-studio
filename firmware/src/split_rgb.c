@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 #include <zephyr/kernel.h>
+#include <errno.h>
 #include <zephyr/bluetooth/bluetooth.h>
 #include <zephyr/bluetooth/conn.h>
 #include <zephyr/bluetooth/gatt.h>
@@ -41,7 +42,9 @@ BUILD_ASSERT(PIXELS * 3 == RGB_BYTES, "Expected 27 LEDs on Corne v3");
 
 static struct k_spinlock lock;
 static uint8_t latest[RGB_BYTES];
-static bool active;
+static bool active, local_effect;
+static struct fx_config effect;
+static uint32_t effect_phase;
 
 #if IS_ENABLED(CONFIG_ZMK_SPLIT_ROLE_CENTRAL)
 /* Only the low priority thread calls GATT. USB replaces a single pending frame. */
@@ -84,8 +87,24 @@ static struct bt_gatt_discover_params params;
 static struct bt_uuid_128 frame_uuid = BT_UUID_INIT_128(
     BT_UUID_128_ENCODE(0x5fa6c3e1,0x263e,0x4325,0xa267,0x551d92e31541));
 
+/* Keep animation running on the peripheral between synchronization packets. */
+void split_rgb_effect(const struct fx_config *cfg, uint32_t phase) {
+    static uint32_t last_sync;
+    uint32_t now = k_uptime_get_32();
+    k_spinlock_key_t key = k_spin_lock(&lock);
+    bool send = !local_effect || memcmp(&effect,cfg,sizeof(effect)) != 0 ||
+                now-last_sync >= 220 || phase == 0;
+    active = local_effect = true;
+    effect = *cfg;
+    effect_phase = phase;
+    if (send) last_sync = now;
+    k_spin_unlock(&lock, key);
+    if (send) k_sem_give(&pending);
+}
+
 void split_rgb_send(const uint8_t *colors) {
     k_spinlock_key_t key = k_spin_lock(&lock);
+    local_effect = false;
     active = colors != NULL;
     if (active) memcpy(latest, colors, sizeof(latest));
     k_spin_unlock(&lock, key);
@@ -114,6 +133,34 @@ static uint8_t found(struct bt_conn *conn, const struct bt_gatt_attr *attr,
     }
     k_sem_give(&discovered);
     return BT_GATT_ITER_STOP;
+}
+
+static atomic_t tx_error, tx_acks;
+static uint8_t request_bytes[FX_PACKET];
+static struct bt_gatt_write_params request;
+int split_rgb_error(void) { return (int)atomic_get(&tx_error); }
+int split_rgb_acks(void) { return (int)atomic_get(&tx_acks); }
+static void confirmed(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_params *params) {
+    atomic_set(&tx_error, err);
+    if (!err) atomic_inc(&tx_acks);
+    k_sem_give(&tx_slot);
+}
+
+static void send_request(struct bt_conn *peer, const uint8_t *data, uint16_t len) {
+    if (k_sem_take(&tx_slot, K_MSEC(150))) {
+        atomic_set(&tx_error, -ETIMEDOUT);
+        return;
+    }
+    memcpy(request_bytes, data, len);
+    request = (struct bt_gatt_write_params){
+        .func=confirmed, .handle=(uint16_t)atomic_get(&handle), .offset=0,
+        .data=request_bytes, .length=len,
+    };
+    int err = bt_gatt_write(peer, &request);
+    if (err) {
+        atomic_set(&tx_error, err);
+        k_sem_give(&tx_slot);
+    }
 }
 
 static void sent(struct bt_conn *conn, void *data) {
@@ -151,26 +198,32 @@ static void transmit(void *a, void *b, void *c) {
         }
         uint8_t frame[RGB_BYTES], packet[RGB_BYTES + RGB_HEADER];
         k_spinlock_key_t key = k_spin_lock(&lock);
-        bool show = active;
-        memcpy(frame, latest, sizeof(frame));
+        bool show = active, builtin = local_effect;
+        if (builtin) fx_encode(packet, &effect, effect_phase);
+        else memcpy(frame, latest, sizeof(frame));
         k_spin_unlock(&lock, key);
         if (show) poll_status(peer);
         else atomic_set(&rx_status, -1);
         packet[0] = ++seq;
-        int room = (int)bt_gatt_get_mtu(peer) - 3 - RGB_HEADER;
+        if (builtin || !show) {
+            if (!show) packet[1] = RGB_STOP;
+            send_request(peer, packet, builtin ? FX_PACKET : RGB_HEADER);
+            continue;
+        }
+        int room = MIN(20, (int)bt_gatt_get_mtu(peer) - 3) - RGB_HEADER;
         if (room <= 0) continue;
         for (int off = 0; off < RGB_BYTES;) {
-            int count = show ? MIN(room, RGB_BYTES - off) : 0;
-            packet[1] = show ? off : RGB_STOP;
+            int count = MIN(room, RGB_BYTES - off);
+            packet[1] = off;
             memcpy(packet + RGB_HEADER, frame + off, count);
-            if (k_sem_take(&tx_slot, K_MSEC(100))) break;
+            if (k_sem_take(&tx_slot, K_MSEC(100))) { atomic_set(&tx_error,-ETIMEDOUT); break; }
             int err = bt_gatt_write_without_response_cb(peer, atomic_get(&handle),
                 packet, count + RGB_HEADER, false, sent, NULL);
+            atomic_set(&tx_error,err);
             if (err) {
                 k_sem_give(&tx_slot);
                 break;
             }
-            if (!show) break;
             off += count;
         }
     }
@@ -195,8 +248,12 @@ static K_WORK_DELAYABLE_DEFINE(display_work, display_frame);
 static void display_frame(struct k_work *work) {
     uint8_t frame[RGB_BYTES];
     k_spinlock_key_t key = k_spin_lock(&lock);
-    bool show = active && k_uptime_get() - last_frame < 800;
-    memcpy(frame, latest, sizeof(frame));
+    int64_t age = k_uptime_get() - last_frame;
+    bool builtin = local_effect;
+    bool show = active && age < (builtin ? 1800 : 800);
+    struct fx_config cfg = effect;
+    uint32_t phase = effect_phase;
+    if (!builtin) memcpy(frame, latest, sizeof(frame));
     k_spin_unlock(&lock, key);
     if (!device_is_ready(strip)) { atomic_set(&display_status, 4); return; }
     if (show) {
@@ -214,12 +271,17 @@ static void display_frame(struct k_work *work) {
             k_work_reschedule(&display_work, K_MSEC(12));
             return;
         }
+        if (builtin) {
+            if (cfg.mode >= 8) phase += (uint32_t)(age / 50) * cfg.speed * 2u;
+            for (int i=0; i<PIXELS; ++i)
+                fx_pixel(&cfg, IS_ENABLED(CONFIG_SHIELD_CORNE_RIGHT), i, phase, frame+3*i);
+        }
         for (int i = 0; i < PIXELS; ++i) {
             pixels[i] = (struct led_rgb){.r=frame[3*i], .g=frame[3*i+1], .b=frame[3*i+2]};
         }
         int rc = led_strip_update_rgb(strip, pixels, PIXELS);
         atomic_set(&display_status, rc < 0 ? 2 : 1);
-        k_work_schedule(&display_work, K_MSEC(800));
+        k_work_schedule(&display_work, K_MSEC(builtin ? (cfg.mode < 8 ? 350 : 50) : 800));
     } else if (hosting) {
         hosting = false;
         atomic_clear(&display_status);
@@ -237,11 +299,20 @@ static ssize_t receive_frame(struct bt_conn *conn, const struct bt_gatt_attr *at
                              const void *buf, uint16_t len, uint16_t offset, uint8_t flags) {
     if (offset) return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
     k_spinlock_key_t key = k_spin_lock(&lock);
-    enum rgb_result result = rgb_accept(&assembly, buf, len);
+    const uint8_t *p = buf;
+    bool builtin = len >= 2 && p[1] == RGB_EFFECT;
+    enum rgb_result result;
+    if (builtin) {
+        result = fx_decode(p, len, &effect, &effect_phase) ? RGB_COMPLETE : RGB_INVALID;
+        assembly.used = 0;
+    } else {
+        result = rgb_accept(&assembly, p, len);
+    }
     if (result == RGB_COMPLETE || result == RGB_RELEASE) {
         active = result == RGB_COMPLETE;
+        local_effect = builtin;
         if (active) {
-            memcpy(latest, assembly.bytes, RGB_BYTES);
+            if (!builtin) memcpy(latest, assembly.bytes, RGB_BYTES);
             last_frame = k_uptime_get();
         }
     }
@@ -253,7 +324,7 @@ static ssize_t receive_frame(struct bt_conn *conn, const struct bt_gatt_attr *at
 
 BT_GATT_SERVICE_DEFINE(corne_rgb_service,
     BT_GATT_PRIMARY_SERVICE(SERVICE_UUID),
-    BT_GATT_CHARACTERISTIC(FRAME_UUID, BT_GATT_CHRC_WRITE_WITHOUT_RESP | BT_GATT_CHRC_READ,
+    BT_GATT_CHARACTERISTIC(FRAME_UUID, BT_GATT_CHRC_WRITE | BT_GATT_CHRC_WRITE_WITHOUT_RESP | BT_GATT_CHRC_READ,
                            BT_GATT_PERM_WRITE_ENCRYPT | BT_GATT_PERM_READ_ENCRYPT,
                            read_status, receive_frame, NULL)
 );

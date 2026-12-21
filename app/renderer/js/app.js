@@ -289,6 +289,11 @@ function renderInfo() {
     };
     $('#splitStatus').textContent = (i.side === 'right' ? 'Левая' : 'Правая') + ' · ' +
       (status[i.peer_led] || 'нет данных');
+    if (i.tx_ack !== undefined && +i.fx >= 4 && i.host_led !== '1') {
+      $('#splitStatus').textContent += +i.tx_err
+        ? ' · ошибка BLE ' + i.tx_err
+        : ' · подтверждений ' + i.tx_ack;
+    }
   }
   const count = firmwareEffectCount(i);
   $('#fxStatus').textContent = i.fx === undefined ? (i.fw ? '4 режима' : '24 режима') :

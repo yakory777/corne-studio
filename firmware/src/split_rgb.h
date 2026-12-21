@@ -7,6 +7,38 @@
 #define RGB_BYTES 81
 #define RGB_HEADER 2
 #define RGB_STOP 255
+#include "fx.h"
+
+#define RGB_EFFECT 254
+#define FX_PACKET 12
+
+/* A complete local animation command fits the minimum 20-byte ATT payload.
+ * Encode explicitly so the wire format never depends on structure padding. */
+static inline void fx_encode(uint8_t *p, const struct fx_config *f, uint32_t phase) {
+    p[0] = 0;
+    p[1] = RGB_EFFECT;
+    p[2] = f->mode;
+    p[3] = f->hue & 255;
+    p[4] = f->hue >> 8;
+    p[5] = f->sat;
+    p[6] = f->bright;
+    p[7] = f->speed;
+    for (int j=0; j<4; j++) p[8+j] = (uint8_t)(phase >> (8*j));
+}
+
+static inline bool fx_decode(const uint8_t *p, size_t n, struct fx_config *f, uint32_t *phase) {
+    if (n != FX_PACKET || p[1] != RGB_EFFECT || p[2]<4 || p[2]>=FX_COUNT ||
+        (p[3] | (p[4]<<8)) >= 360 || p[5]>100 || p[6]>100 || !p[7] || p[7]>8) return false;
+    *f = (struct fx_config){.mode=p[2], .hue=p[3] | (p[4]<<8), .sat=p[5],
+                            .bright=p[6], .speed=p[7], .enabled=1, .version=1};
+    *phase = 0;
+    for (int j=0; j<4; j++) *phase |= (uint32_t)p[8+j] << (8*j);
+    return true;
+}
+
+void split_rgb_effect(const struct fx_config *cfg, uint32_t phase);
+int split_rgb_error(void);
+int split_rgb_acks(void);
 
 /* Every fragment contains a frame number and a byte offset. No partial display. */
 struct rgb_assembly {
