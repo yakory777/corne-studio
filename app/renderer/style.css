@@ -206,3 +206,13 @@ svg.kb { width: 100%; height: auto; display: block; user-select: none; }
 
 .sd-paint { background: var(--panel2); border-radius: 8px; padding: 6px 8px; }
 .sd-paint .btn { padding: 5px 10px; }
+#fxGallery { margin: 16px 0 10px; display:grid; gap:8px; }
+.fx-row { display:grid; grid-template-columns: 102px repeat(4,minmax(0,1fr)); align-items:center; gap:8px; }
+.fx-row > span { color:var(--muted); font-size:12px; }
+.fx-row .fx-choice { display:flex; flex-direction:column; justify-content:center; gap:7px; padding:9px 5px; font-size:13px; white-space:normal; min-height:54px; }
+.fx-line { height:4px; width:85%; border-radius:4px; margin:auto; }
+.fx-choice[aria-pressed=true] { border-color:var(--accent); background:#253654; color:#fff; }
+@media (max-width: 930px) {
+  .fx-row { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .fx-row > span { grid-column:1/-1; margin-top:5px; }
+}

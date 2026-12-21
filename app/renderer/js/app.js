@@ -1,3 +1,5 @@
+import { buildGallery, names as fxNames, sample as fxSample } from './builtin.js';
+import { encodeFrame } from './split-rgb.js';
 import { Link, parseInfo } from './serial.js';
 import { renderKeyboard, buildLeds, DEFAULT_LED_MAP, LEDS_PER_HALF, KEYS } from './layout.js';
 import { EFFECTS, DEFAULT_PARAMS, makeRenderer, rgbToHex, hsv } from './effects.js';
@@ -210,14 +212,13 @@ function renderDemo() {
   if (!demo) return;
   // Подсветка виртуальной клавиатуры
   const h = MH();
-  const byIndex = {};
-  KEYS.forEach((k) => { if (k.half === h && DEFAULT_LED_MAP[k.pos] !== undefined) byIndex[DEFAULT_LED_MAP[k.pos]] = k.pos; });
-  const lit = demo.hostLed || demo.rgbOn;
-  for (let i = 0; i < 27; i++) {
-    const c = demo.hostLed ? demo.frame[i] : demo.rgbOn ? [70, 40, 160] : [0, 0, 0];
-    const css = lit && c.some((v) => v > 4) ? `rgb(${c.map((v) => Math.min(255, v * 1.5 + 20) | 0).join(',')})` : '';
-    if (byIndex[i] !== undefined) kbs.demo.setKeyColor(byIndex[i], css);
-    kbs.demo.setLed(h, i, css || '#2a2f3a');
+  for (const led of leds) {
+    const frame = demo.hostLed && (led.half === h ? demo.frame : demo.remoteFrame);
+    const c = frame ? frame[led.index] : demo.rgbOn ? fxSample(demo.fx, led.half === 'R', led.index,
+      Math.floor(performance.now()*demo.speed/25), ...demo.hsb) : [0,0,0];
+    const css = c.some((v) => v > 4) ? 'rgb(' + c.map((v) => Math.min(255, v * 1.5 + 20) | 0).join(',') + ')' : '';
+    if (led.pos !== null) kbs.demo.setKeyColor(led.pos, css);
+    kbs.demo.setLed(led.half, led.index, css || '#2a2f3a');
   }
   // OLED
   const c = $('#demoOled').getContext('2d');
@@ -265,8 +266,31 @@ function setConnected(on) {
   $('#connectBtn').textContent = on ? 'Отключить' : 'Подключить';
 }
 
+function firmwareEffectCount(i) {
+  const count = Number(i.fx_count);
+  return Number.isInteger(count) && count >= 4 ? Math.min(fxNames.length, count) : 4;
+}
+
 function renderInfo() {
   const i = state.info;
+  $('#splitStatus').textContent = i.fw === 'demo' ? 'демо · обе половины' : !i.fw ? 'поток с компьютера'
+    : i.split_rgb !== '1' ? 'только главная · обновите обе прошивки'
+    : i.peer_rgb === '1' ? 'BLE · приёмник найден' : 'BLE · поиск при запуске эффекта';
+  const count = firmwareEffectCount(i);
+  $('#fxStatus').textContent = i.fx === undefined ? (i.fw ? '4 режима' : '24 режима') :
+    (i.rgb === '0' ? 'Выключено · ' : '') + fxNames[+i.fx] + ' · ' + (+i.fx+1) + '/' + count;
+  $('#fxHint').textContent = !i.fw ? 'Подключите клавиатуру или запустите демо.' :
+    count < 24 ? 'Прошивка ' + i.fw + ' · доступно режимов: ' + count + '. Для всех 24 обновите обе половины.' :
+    'Lower + X переключает режим. Выбор сохраняется на клавиатуре. Скорость влияет на анимации.';
+  $$('[data-efs]').forEach(btn => {
+    btn.disabled = !link.connected || !i.fw || +btn.dataset.efs >= count;
+    btn.title = +btn.dataset.efs >= count && i.fw ? 'Требуется прошивка с поддержкой 24 режимов' : '';
+    btn.setAttribute('aria-pressed',String(btn.dataset.efs === i.fx));
+  });
+  if (i.fx_h !== undefined && !document.activeElement?.matches('#hsbH,#hsbS,#hsbB')) {
+    $('#hsbH').value=i.fx_h; $('#hsbS').value=i.fx_s; $('#hsbB').value=i.fx_b;
+    hsbSwatch();
+  }
   const fmt = {
     role: i.side ? `${sideName(i.side)}${i.role === 'central' ? ' (главная)' : ''}`.replace(/^./, (c) => c.toUpperCase()) : '—',
     fw: i.fw ? `corne-tool ${i.fw}` : '—',
@@ -613,7 +637,12 @@ function computeFrame(forDevice = false) {
   });
 }
 
+let lastDemoPaint = 0;
 function previewLoop() {
+  if (demo && !demo.hostLed && currentTab === 'overview' && performance.now()-lastDemoPaint>50) {
+    renderDemo();
+    lastDemoPaint = performance.now();
+  }
   if (currentTab === 'lighting' && renderFn) {
     const colors = computeFrame();
     leds.forEach((l, i) => {
@@ -644,19 +673,11 @@ setInterval(async () => {
     return;
   }
   const colors = computeFrame(true);
-  const frame = new Array(LEDS_PER_HALF).fill('000000');
-  const h = MH();
   const cal = (tools && tools.calib) || { r: 1, g: 1, b: 1 };
-  leds.forEach((l, i) => {
-    if (l.half === h) {
-      const [r, g, b] = colors[i];
-      frame[l.index] = rgbToHex([r * cal.r, g * cal.g, b * cal.b]);
-    }
-  });
-  link.sendFrame(frame.join(''));
+  link.sendFrame(encodeFrame(leds, colors, MH(), cal, state.info.split_rgb === '1'));
   frames++;
   if (streaming && frames % 30 === 0) $('#streamStat').textContent = `${Math.round(frames / ((performance.now() - streamT0) / 1000))} кадр/с`;
-}, 33);
+}, 40);
 
 async function startStream() {
   if (!requireLink()) return;
@@ -706,8 +727,29 @@ async function deleteMode() {
 }
 
 async function rgbCmd(c) {
-  stopStream();
-  return cmd(`RGB ${c}`);
+  if (!requireLink()) return null;
+  const info = state.info;
+  if (!info.fw) {
+    link.write('INFO');
+    toast('Дождитесь ответа INFO от клавиатуры', true);
+    return null;
+  }
+  if (c.startsWith('EFS ')) {
+    const id = Number(c.slice(4));
+    if (!Number.isInteger(id) || id < 0 || id >= firmwareEffectCount(info)) {
+      toast('Режим недоступен в прошивке ' + info.fw + '. Обновите обе половины.', true);
+      return null;
+    }
+  }
+  stopStream(false);
+  try {
+    return await link.request('RGB ' + c);
+  } catch (e) {
+    toast('RGB ' + c + ' · прошивка ' + info.fw + ' · ' + e.message, true);
+    return null;
+  } finally {
+    if (link.connected) link.write('INFO');
+  }
 }
 
 function hsbSwatch() {
@@ -1271,7 +1313,8 @@ async function init() {
   $('#effDelete').onclick = deleteMode;
   $('#streamBtn').onclick = () => (streaming ? stopStream() : startStream());
   $$('[data-rgb]').forEach((b) => (b.onclick = () => rgbCmd(b.dataset.rgb)));
-  $$('[data-efs]').forEach((b) => (b.onclick = () => rgbCmd(`EFS ${b.dataset.efs}`)));
+  buildGallery($('#fxGallery'), rgbCmd);
+  renderInfo();
   ['#hsbH', '#hsbS', '#hsbB'].forEach((s) => {
     $(s).addEventListener('input', hsbSwatch);
     $(s).addEventListener('change', () => rgbCmd(`HSB ${$('#hsbH').value} ${$('#hsbS').value} ${$('#hsbB').value}`));

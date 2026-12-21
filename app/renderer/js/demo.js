@@ -5,7 +5,9 @@ export class DemoDevice {
   constructor({ side = 'right' } = {}) {
     this.side = side;
     this.leds = 27;
+    this.fx=0; this.speed=3; this.hsb=[0,100,30];
     this.frame = new Array(this.leds).fill([0, 0, 0]);
+    this.remoteFrame = null;
     this.hostLed = false;
     this.rgbOn = true;
     this.display = { lines: ['', 'Corne Studio', ''], auto: true, test: 0 };
@@ -50,10 +52,11 @@ export class DemoDevice {
       case 'INFO': case 'HELLO': {
         const layer = Math.max(...this.layers);
         const names = ['QWERTY', 'NUMBER', 'SYMBOL'];
-        return this.emit(`INFO fw=demo side=${this.side} role=central leds=${this.leds} bat=${this.bat} usb=1 profile=0 layer=${layer} rgb=${this.rgbOn ? 1 : 0} host_led=${this.hostLed ? 1 : 0} display=1 img=1 layer_name=${names[layer] || '-'}`);
+        return this.emit(`INFO fw=demo side=${this.side} role=central leds=${this.leds} bat=${this.bat} usb=1 profile=0 layer=${layer} rgb=${this.rgbOn ? 1 : 0} host_led=${this.hostLed ? 1 : 0} display=1 img=1 split_rgb=1 peer_rgb=1 fx_count=24 fx=${this.fx} fx_h=${this.hsb[0]} fx_s=${this.hsb[1]} fx_b=${this.hsb[2]} fx_speed=${this.speed} layer_name=${names[layer] || '-'}`);
       }
       case 'KEYS': return ok();
       case 'LED': {
+        this.remoteFrame = null;
         if (sub === 'HOST') this.hostLed = true;
         else if (sub === 'FW') this.hostLed = false;
         else {
@@ -63,6 +66,10 @@ export class DemoDevice {
           if (sub === 'FRAME') {
             const h = rest[0] || '';
             for (let i = 0; i < this.leds && i * 6 + 6 <= h.length; i++) this.frame[i] = hex(h.slice(i * 6, i * 6 + 6));
+            if (h.length === this.leds * 12) {
+              const remote = h.slice(this.leds * 6);
+              this.remoteFrame = remote.match(/.{6}/g).map((value) => hex(value));
+            }
             this.changed();
             return; // кадры без ответа
           }
@@ -71,6 +78,14 @@ export class DemoDevice {
         return ok();
       }
       case 'RGB':
+        if (sub === 'EFS' && (!Number.isInteger(+rest[0]) || +rest[0]<0 || +rest[0]>=24)) return this.emit('ERR RGB failed');
+        if (sub === 'EFS') this.fx=+rest[0];
+        if (sub === 'EFF') this.fx=(this.fx+1)%24;
+        if (sub === 'EFR') this.fx=(this.fx+23)%24;
+        if (['EFS','EFF','EFR'].includes(sub)) this.rgbOn=true;
+        if (sub === 'HSB') this.hsb=rest.map(Number);
+        if (sub === 'SPI') this.speed=Math.min(8,this.speed+1);
+        if (sub === 'SPD') this.speed=Math.max(1,this.speed-1);
         this.hostLed = false;
         if (sub === 'TOG') this.rgbOn = !this.rgbOn;
         if (sub === 'ON') this.rgbOn = true;

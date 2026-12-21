@@ -1,0 +1,131 @@
+/* Included in the central USB module. All writes and LED commands use the system workqueue. */
+#include "fx.h"
+#include <zephyr/settings/settings.h>
+#include <drivers/behavior.h>
+static struct fx_config fx = {0, 0, 100, 30, 3, 1, 1};
+static uint32_t fx_phase;
+static void fx_tick(struct k_work *w);
+static K_WORK_DELAYABLE_DEFINE(fx_work, fx_tick);
+static void fx_tick(struct k_work *w) {
+    if (fx.mode < 4 || host_led_mode || !fx.enabled) return;
+    BUILD_ASSERT(CT_NLEDS == 27, "Corne Studio requires 27 LEDs per side");
+    if (!device_is_ready(strip)) return;
+    uint8_t other[RGB_BYTES], color[3];
+    int right = IS_ENABLED(CONFIG_SHIELD_CORNE_RIGHT);
+    for (int i=0;i<CT_NLEDS;i++) {
+        fx_pixel(&fx, right, i, fx_phase, color);
+        fx_pixel(&fx, !right, i, fx_phase, other+3*i);
+        px[i]=(struct led_rgb){.r=color[0],.g=color[1],.b=color[2]};
+    }
+    split_rgb_send(other);
+    led_flush();
+    fx_phase += fx.speed * 2;
+    k_work_schedule(&fx_work, K_MSEC(fx.mode < 8 ? 350 : 50));
+}
+
+static void fx_resume(void) {
+    if (fx.mode < 4 || host_led_mode) return;
+    bool on = false;
+    zmk_rgb_underglow_get_state(&on);
+    if (on) zmk_rgb_underglow_off();
+    if (fx.enabled) {
+        ensure_led_power();
+        k_work_reschedule(&fx_work,K_NO_WAIT);
+    } else {
+        memset(px,0,sizeof(px));
+        led_flush();
+        split_rgb_send(NULL);
+        rgb_invoke(RGB_OFF_CMD,0);
+    }
+}
+
+#if IS_ENABLED(CONFIG_SETTINGS)
+static void fx_save(struct k_work *w) { settings_save_one("csfx/state",&fx,sizeof(fx)); }
+static K_WORK_DELAYABLE_DEFINE(fx_store, fx_save);
+static int fx_load(const char *name,size_t len,settings_read_cb read_cb,void *arg) {
+    struct fx_config saved;
+    if (strcmp(name,"state")) return -ENOENT;
+    if (len == sizeof(saved) && read_cb(arg,&saved,len) == (int)len &&
+        saved.version==1 && saved.mode<FX_COUNT && saved.hue<360 && saved.sat<=100 &&
+        saved.bright<=100 && saved.enabled<=1 && saved.speed>=1 && saved.speed<=8) fx=saved;
+    return 0;
+}
+static void fx_start(struct k_work *w) {
+    if (fx.mode>=4 && !host_led_mode) {
+        rgb_invoke(RGB_OFF_CMD,0);
+        fx_resume();
+    }
+}
+static K_WORK_DELAYABLE_DEFINE(fx_boot, fx_start);
+static int fx_commit(void) { k_work_reschedule(&fx_boot,K_MSEC(650)); return 0; }
+SETTINGS_STATIC_HANDLER_DEFINE(csfx,"csfx",NULL,fx_load,fx_commit,NULL);
+#endif
+
+static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
+    led_exit_host();
+    bool extended = fx.mode >= 4;
+    int err = 0;
+    if (op==RGB_EFF_CMD || op==RGB_EFR_CMD) {
+        value=(fx.mode + (op==RGB_EFF_CMD ? 1 : FX_COUNT-1)) % FX_COUNT;
+        op=RGB_EFS_CMD;
+    }
+    if (op==RGB_EFS_CMD) {
+        if (value>=FX_COUNT) return -EINVAL;
+        fx.mode=value;
+        fx.enabled=1;
+        fx_phase=0;
+        if (value>=4) {
+            if (!extended) err=rgb_invoke(RGB_OFF_CMD,0);
+        } else {
+            k_work_cancel_delayable(&fx_work);
+            split_rgb_send(NULL);
+            err=rgb_invoke(RGB_EFS_CMD,value);
+            if (err>=0) err=rgb_invoke(RGB_ON_CMD,0);
+        }
+    } else {
+        switch (op) {
+        case RGB_TOG_CMD: fx.enabled=!fx.enabled; break;
+        case RGB_ON_CMD: fx.enabled=1; break;
+        case RGB_OFF_CMD: fx.enabled=0; break;
+        case RGB_SPI_CMD: fx.speed=MIN(8,fx.speed+1); break;
+        case RGB_SPD_CMD: fx.speed=MAX(1,fx.speed-1); break;
+        case RGB_HUI_CMD: fx.hue=(fx.hue+15)%360; break;
+        case RGB_HUD_CMD: fx.hue=(fx.hue+345)%360; break;
+        case RGB_BRI_CMD: fx.bright=MIN(100,fx.bright+5); break;
+        case RGB_BRD_CMD: fx.bright=MAX(0,fx.bright-5); break;
+        case RGB_SAI_CMD: fx.sat=MIN(100,fx.sat+5); break;
+        case RGB_SAD_CMD: fx.sat=MAX(0,fx.sat-5); break;
+        case RGB_COLOR_HSB_CMD: if (h>=0) { fx.hue=h; fx.sat=s; fx.bright=b; } break;
+        default: return -EINVAL;
+        }
+        if (!extended) err=rgb_invoke(op,value);
+    }
+    fx_resume();
+#if IS_ENABLED(CONFIG_SETTINGS)
+    k_work_reschedule(&fx_store,K_MSEC(850));
+#endif
+    return err;
+}
+
+/* Physical RGB keys use the same path as USB. Keep normal ZMK dispatch for 0..3. */
+#define DT_DRV_COMPAT corne_studio_rgb
+#if DT_HAS_COMPAT_STATUS_OKAY(DT_DRV_COMPAT)
+struct fx_key { uint32_t op, value; };
+K_MSGQ_DEFINE(fx_keys,sizeof(struct fx_key),12,4);
+static void fx_dispatch(struct k_work *work) {
+    struct fx_key key;
+    while (!k_msgq_get(&fx_keys,&key,K_NO_WAIT)) fx_command(key.op,key.value,-1,0,0);
+}
+static K_WORK_DEFINE(fx_key_work,fx_dispatch);
+static int fx_press(struct zmk_behavior_binding *binding,struct zmk_behavior_binding_event event) {
+    struct fx_key key={binding->param1,binding->param2};
+    if (!k_msgq_put(&fx_keys,&key,K_NO_WAIT)) k_work_submit(&fx_key_work);
+    return ZMK_BEHAVIOR_OPAQUE;
+}
+static int fx_release(struct zmk_behavior_binding *binding,struct zmk_behavior_binding_event event) {
+    return ZMK_BEHAVIOR_OPAQUE;
+}
+static const struct behavior_driver_api fx_api = {.binding_pressed=fx_press,.binding_released=fx_release};
+BEHAVIOR_DT_INST_DEFINE(0,NULL,NULL,NULL,NULL,POST_KERNEL,CONFIG_KERNEL_INIT_PRIORITY_DEFAULT,&fx_api);
+#endif
+#undef DT_DRV_COMPAT

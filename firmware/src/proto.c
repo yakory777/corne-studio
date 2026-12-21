@@ -50,7 +50,14 @@
 
 LOG_MODULE_REGISTER(corne_tool, CONFIG_ZMK_LOG_LEVEL);
 
-#define CT_VERSION "0.3.0"
+#define CT_VERSION "0.5.0"
+#if CT_IS_CENTRAL && IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_BT) && IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
+#include "split_rgb.h"
+#define CT_SPLIT_RGB 1
+#else
+#define CT_SPLIT_RGB 0
+static inline int split_rgb_ready(void) { return 0; }
+#endif
 
 #if !DT_NODE_EXISTS(DT_NODELABEL(corne_tool_uart))
 #error "corne_tool_uart node missing: build with snippet 'corne-tool'"
@@ -106,7 +113,7 @@ static void ct_send(const char *s, size_t len) {
 }
 
 static void ct_printf(const char *fmt, ...) {
-    char buf[200];
+    char buf[320];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
@@ -247,11 +254,15 @@ static int led_enter_host(void) {
 #endif
 }
 
+static void fx_resume(void);
 static void led_exit_host(void) {
 #if CT_NLEDS > 0
     if (!host_led_mode) {
         return;
     }
+#if CT_SPLIT_RGB
+    split_rgb_send(NULL);
+#endif
     host_led_mode = false;
     memset(px, 0, sizeof(px));
     led_flush();
@@ -260,6 +271,7 @@ static void led_exit_host(void) {
         zmk_rgb_underglow_on();
     }
 #endif
+    fx_resume();
 #endif
 }
 
@@ -311,17 +323,22 @@ static const char *cmd_led(char *args) {
         if (!h) {
             return "ERR LED FRAME hex";
         }
-        size_t n = strlen(h) / 6;
-        if (n > CT_NLEDS) {
-            n = CT_NLEDS;
+        size_t len = strlen(h);
+        if (len != CT_NLEDS * 6 && !(CT_SPLIT_RGB && len == CT_NLEDS * 12)) {
+            return "ERR LED FRAME length";
         }
-        for (size_t i = 0; i < n; i++) {
-            uint8_t r, g, b;
-            if (!parse_rgb(h + i * 6, &r, &g, &b)) {
+        uint8_t bytes[CT_NLEDS * 6];
+        for (size_t i = 0; i < len / 2; i += 3) {
+            if (!parse_rgb(h + 2 * i, bytes + i, bytes + i + 1, bytes + i + 2)) {
                 return "ERR LED FRAME bad hex";
             }
-            px[i] = (struct led_rgb){.r = r, .g = g, .b = b};
         }
+        for (size_t i = 0; i < CT_NLEDS; i++) {
+            px[i] = (struct led_rgb){.r=bytes[3*i], .g=bytes[3*i+1], .b=bytes[3*i+2]};
+        }
+#if CT_SPLIT_RGB
+        if (len == CT_NLEDS * 12) split_rgb_send(bytes + CT_NLEDS * 3);
+#endif
         led_flush();
         return "";  /* без ответа — кадры идут потоком */
     }
@@ -359,6 +376,8 @@ static int rgb_invoke(uint32_t cmd, uint32_t param) {
 #endif
 }
 
+#include "fx_control.inc"
+
 static const char *cmd_rgb(char *args) {
     static const struct {
         const char *name;
@@ -378,15 +397,15 @@ static const char *cmd_rgb(char *args) {
 
     for (size_t i = 0; i < ARRAY_SIZE(simple); i++) {
         if (!strcmp(sub, simple[i].name)) {
-            return rgb_invoke(simple[i].cmd, 0) < 0 ? "ERR RGB failed" : NULL;
+            return fx_command(simple[i].cmd, 0, -1, 0, 0) < 0 ? "ERR RGB failed" : NULL;
         }
     }
     if (!strcmp(sub, "EFS")) {
         char *n = next_tok(&args);
-        if (!n) {
+        if (!n || !*n || strlen(n)>2 || strspn(n,"0123456789")!=strlen(n) || atoi(n)>=FX_COUNT) {
             return "ERR RGB EFS n";
         }
-        return rgb_invoke(RGB_EFS_CMD, atoi(n)) < 0 ? "ERR RGB failed" : NULL;
+        return fx_command(RGB_EFS_CMD, atoi(n), -1, 0, 0) < 0 ? "ERR RGB failed" : NULL;
     }
     if (!strcmp(sub, "HSB")) {
         char *h = next_tok(&args), *s = next_tok(&args), *b = next_tok(&args);
@@ -395,7 +414,7 @@ static const char *cmd_rgb(char *args) {
         }
         uint32_t hv = CLAMP(atoi(h), 0, 359), sv = CLAMP(atoi(s), 0, 100),
                  bv = CLAMP(atoi(b), 0, 100);
-        return rgb_invoke(RGB_COLOR_HSB_CMD, RGB_COLOR_HSB_VAL(hv, sv, bv)) < 0 ? "ERR RGB failed"
+        return fx_command(RGB_COLOR_HSB_CMD, RGB_COLOR_HSB_VAL(hv, sv, bv), hv, sv, bv) < 0 ? "ERR RGB failed"
                                                                                  : NULL;
     }
     return "ERR RGB: unknown subcommand";
@@ -490,12 +509,12 @@ static void send_info(void) {
     zmk_rgb_underglow_get_state(&rgb_on);
 #endif
     ct_printf("INFO fw=%s side=%s role=%s leds=%d bat=%d usb=%d profile=%d layer=%d rgb=%d host_led=%d "
-              "display=%d img=%d layer_name=%s",
+              "display=%d img=%d split_rgb=%d peer_rgb=%d fx_count=%d fx=%d fx_h=%d fx_s=%d fx_b=%d fx_speed=%d layer_name=%s",
               CT_VERSION, IS_ENABLED(CONFIG_SHIELD_CORNE_RIGHT) ? "right" : "left",
               CT_IS_CENTRAL ? "central" : "peripheral", CT_NLEDS,
               CT_BATTERY(), zmk_usb_is_powered() ? 1 : 0, profile, layer,
-              rgb_on ? 1 : 0, host_led_mode ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0,
-              (layer_name && *layer_name) ? layer_name : "-");
+              (fx.mode >= 4 ? fx.enabled : rgb_on) ? 1 : 0, host_led_mode ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0,
+              CT_SPLIT_RGB, split_rgb_ready(), FX_COUNT, fx.mode, fx.hue, fx.sat, fx.bright, fx.speed, (layer_name && *layer_name) ? layer_name : "-");
 }
 
 /* ------------------------------------------------------------------ */

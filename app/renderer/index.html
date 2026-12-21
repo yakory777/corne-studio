@@ -42,7 +42,7 @@
           <div id="demoKb" class="kb-wrap"></div>
           <div>
             <canvas id="demoOled" width="128" height="32"></canvas>
-            <p class="hint">Так видит всё клавиатура: подсветка главной половины и её экран. Печатайте на клавиатуре компьютера —
+            <p class="hint">Так видит всё клавиатура: подсветка обеих половин и экран главной. Печатайте на клавиатуре компьютера —
               нажатия идут как с Corne (статистика, игры, тренажёр, подсказки). <b>F1</b>/<b>F2</b> — слои Lower/Raise. «Отключить» — выйти из демо.</p>
           </div>
         </div>
@@ -131,7 +131,7 @@
     <section class="tab" id="tab-lighting">
       <div class="grid2">
         <div class="card">
-          <h2>Свои режимы <span class="tag">поток с компьютера · главная половина</span></h2>
+          <h2>Свои режимы <span class="tag" id="splitStatus">поток с компьютера</span></h2>
           <div class="row">
             <select id="effSelect" class="grow"></select>
             <button class="btn" id="effSave">Сохранить как режим</button>
@@ -153,7 +153,7 @@
             <button class="btn primary" id="streamBtn">▶ Включить на клавиатуре</button>
             <span class="muted" id="streamStat"></span>
           </div>
-          <p class="hint">Пока режим включён, компьютер рисует кадры 30 раз в секунду и отправляет их на главную половину.
+          <p class="hint">Компьютер отправляет до 25 кадров в секунду. Для работы по Bluetooth обновите прошивку обеих половин.
             Реактивные эффекты используют нажатия с обеих половин. Без приложения клавиатура вернётся к встроенной подсветке.</p>
         </div>
         <div class="card">
@@ -162,18 +162,16 @@
         </div>
       </div>
       <div class="card">
-        <h2>Встроенная подсветка ZMK <span class="tag">обе половины, сохраняется в клавиатуре</span></h2>
+        <h2>Встроенная подсветка ZMK <span class="tag" id="fxStatus">24 режима</span></h2>
         <div class="row wrap">
           <button class="btn" data-rgb="TOG">Вкл/выкл</button>
           <button class="btn" data-rgb="EFR">◀ Эффект</button>
           <button class="btn" data-rgb="EFF">Эффект ▶</button>
-          <button class="btn" data-efs="0">Цвет</button>
-          <button class="btn" data-efs="1">Дыхание</button>
-          <button class="btn" data-efs="2">Спектр</button>
-          <button class="btn" data-efs="3">Вихрь</button>
           <button class="btn" data-rgb="SPD">Медленнее</button>
           <button class="btn" data-rgb="SPI">Быстрее</button>
         </div>
+        <div id="fxGallery"></div>
+        <p id="fxHint" class="hint">Для новых эффектов обновите обе половины.</p>
         <div class="params">
           <label>Оттенок <input type="range" id="hsbH" min="0" max="359" value="0" /></label>
           <label>Насыщенность <input type="range" id="hsbS" min="0" max="100" value="100" /></label>

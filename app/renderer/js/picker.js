@@ -24,7 +24,7 @@ export const CATEGORIES = [
   },
   {
     id: 'rgb', name: 'Подсветка',
-    items: () => ['RGB_TOG', 'RGB_ON', 'RGB_OFF', 'RGB_EFF', 'RGB_EFR', 'RGB_HUI', 'RGB_HUD', 'RGB_SAI', 'RGB_SAD', 'RGB_BRI', 'RGB_BRD', 'RGB_SPI', 'RGB_SPD'].map((c) => `&rgb_ug ${c}`),
+    items: () => ['RGB_TOG', 'RGB_ON', 'RGB_OFF', 'RGB_EFF', 'RGB_EFR', 'RGB_HUI', 'RGB_HUD', 'RGB_SAI', 'RGB_SAD', 'RGB_BRI', 'RGB_BRD', 'RGB_SPI', 'RGB_SPD'].map((c) => `&csrgb ${c}`),
   },
   { id: 'snip', name: 'Сниппеты', items: () => Array.from({ length: 12 }, (_, i) => `&kp F${13 + i}`) },
   { id: 'special', name: 'Особые', items: () => ['&trans', '&none', '&caps_word', '&key_repeat'] },
@@ -51,9 +51,13 @@ export function ensureIncludes(text) {
   const need = [
     ['&kp ', 'dt-bindings/zmk/keys.h'],
     ['&bt ', 'dt-bindings/zmk/bt.h'],
+    ['&csrgb ', 'dt-bindings/zmk/rgb.h'],
     ['&rgb_ug ', 'dt-bindings/zmk/rgb.h'],
     ['&out ', 'dt-bindings/zmk/outputs.h'],
   ];
+  if (text.includes('&csrgb ') && !/\bcsrgb\s*:/.test(text)) {
+    text = text.replaceAll('&csrgb ', '&rgb_ug ');
+  }
   const add = need.filter(([b, h]) => text.includes(b) && !text.includes(`<${h}>`)).map(([, h]) => `#include <${h}>`);
   if (!add.length) return text;
   const idx = text.indexOf('#include <behaviors.dtsi>');

@@ -1,0 +1,7 @@
+description: Corne Studio RGB selector
+compatible: "corne,studio-rgb"
+include: two_param.yaml
+properties:
+  stock:
+    type: phandle
+    required: true

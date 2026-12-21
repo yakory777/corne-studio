@@ -1,0 +1,17 @@
+name: Test split RGB
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node tests/split.mjs
+      - run: node tests/builtin.mjs
+      - run: node tests/rgb-ui.mjs
+      - run: gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined tests/builtin.c -o /tmp/builtin && /tmp/builtin
+      - run: gcc -std=c11 -Wall -Wextra -Werror tests/receiver.c -o /tmp/receiver && /tmp/receiver
