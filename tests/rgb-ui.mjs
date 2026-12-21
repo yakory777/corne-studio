@@ -10,8 +10,9 @@ const block = (start,end) => {
   return source.slice(pos,last);
 };
 const buttons=fxNames.map((_,i)=>({dataset:{efs:String(i)},setAttribute(k,v){this[k]=v}}));
+const statusNode={};
 const document={
-  querySelector:q=>q==='[data-efs]' ? buttons[0] : {style:{},classList:{toggle(){}}},
+  querySelector:q=>q==='#splitStatus' ? statusNode : q==='[data-efs]' ? buttons[0] : {style:{},classList:{toggle(){}}},
   querySelectorAll:q=>q==='[data-efs]' ? buttons : []
 };
 let calls=[],errors=[];
@@ -34,6 +35,12 @@ ctx.state.info={fw:'0.5.0',fx_count:'24',fx:'23',fx_h:'0',fx_s:'100',fx_b:'30'};
 ctx.renderInfo();
 assert.ok(buttons.every(b=>!b.disabled));
 assert.equal(buttons[23]['aria-pressed'],'true');
+Object.assign(ctx.state.info,{side:'left',rgb:'1',peer_rgb:'1',split_rgb:'1',peer_led:'1'});
+ctx.renderInfo();
+assert.match(statusNode.textContent,/Правая · кадр передан/);
+ctx.state.info.peer_led='3';
+ctx.renderInfo();
+assert.match(statusNode.textContent,/ошибка включения питания/);
 await ctx.rgbCmd('EFS 23');
 assert.equal(calls.at(-1),'RGB EFS 23');
 ctx.link.request=async()=>{throw Error('ERR RGB failed')};

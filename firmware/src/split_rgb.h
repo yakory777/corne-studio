@@ -38,3 +38,4 @@ static inline enum rgb_result rgb_accept(struct rgb_assembly *a, const uint8_t *
 
 void split_rgb_send(const uint8_t *colors);
 int split_rgb_ready(void);
+int split_rgb_status(void);

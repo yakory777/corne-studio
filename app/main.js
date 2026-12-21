@@ -151,7 +151,7 @@ ipcMain.handle('gh:failure', async (_e, repo, runId) => {
 
 ipcMain.handle('gh:runs', async (_e, repo) => {
   const j = await gh(`https://api.github.com/repos/${repo}/actions/runs?per_page=15`, getToken());
-  return j.workflow_runs.map((r) => ({
+  return j.workflow_runs.filter(r => r.name !== 'Test split RGB').map((r) => ({
     id: r.id, title: r.display_title, status: r.status, conclusion: r.conclusion,
     branch: r.head_branch, sha: r.head_sha.slice(0, 7), fullSha: r.head_sha, created: r.created_at, name: r.name,
     url: r.html_url, started: r.run_started_at, updated: r.updated_at,

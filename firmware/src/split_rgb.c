@@ -7,6 +7,32 @@
 #include <zephyr/drivers/led_strip.h>
 #include <zmk/rgb_underglow.h>
 #include "split_rgb.h"
+#include <zephyr/init.h>
+#if DT_HAS_COMPAT_STATUS_OKAY(zmk_ext_power_generic)
+#include <drivers/ext_power.h>
+#endif
+
+/* A previous firmware may have persisted the external supply as disabled.
+ * The display and LEDs share it. Do not cut it when pausing ZMK effects. */
+static int restore_supply(void) {
+#if DT_HAS_COMPAT_STATUS_OKAY(zmk_ext_power_generic)
+    const struct device *ep = DEVICE_DT_GET(DT_INST(0, zmk_ext_power_generic));
+    if (!device_is_ready(ep)) return -ENODEV;
+    return ext_power_enable(ep);
+#else
+    return 0;
+#endif
+}
+static void restore_after_settings(struct k_work *work) {
+    restore_supply();
+}
+static K_WORK_DELAYABLE_DEFINE(restore_work, restore_after_settings);
+static int schedule_supply(void) {
+    k_work_schedule(&restore_work, K_MSEC(900));
+    return 0;
+}
+SYS_INIT(schedule_supply, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
+
 
 #define SERVICE_UUID BT_UUID_DECLARE_128(BT_UUID_128_ENCODE(0x5fa6c3e0,0x263e,0x4325,0xa267,0x551d92e31541))
 #define FRAME_UUID BT_UUID_DECLARE_128(BT_UUID_128_ENCODE(0x5fa6c3e1,0x263e,0x4325,0xa267,0x551d92e31541))
@@ -23,6 +49,37 @@ static K_SEM_DEFINE(pending, 0, 1);
 static K_SEM_DEFINE(discovered, 0, 1);
 static K_SEM_DEFINE(tx_slot, 1, 1);
 static atomic_t handle;
+static atomic_t rx_status = ATOMIC_INIT(-1);
+static atomic_t read_pending;
+static struct bt_gatt_read_params probe;
+static uint32_t last_probe;
+
+int split_rgb_status(void) {
+    return atomic_get(&handle) ? (int)atomic_get(&rx_status) : -1;
+}
+
+static uint8_t on_status(struct bt_conn *conn, uint8_t err, struct bt_gatt_read_params *params,
+                         const void *data, uint16_t len) {
+    int result = (!err && data && len == 1) ? *(const uint8_t *)data : -2;
+    atomic_set(&rx_status, result);
+    atomic_clear(&read_pending);
+    return BT_GATT_ITER_STOP;
+}
+
+/* Probe at most once per second. Transmission never waits for a status reply. */
+static void poll_status(struct bt_conn *conn) {
+    uint32_t now = k_uptime_get_32();
+    if (now - last_probe < 1000 || !atomic_cas(&read_pending, 0, 1)) return;
+    last_probe = now;
+    probe = (struct bt_gatt_read_params){
+        .func = on_status, .handle_count = 1,
+        .single = {.handle = (uint16_t)atomic_get(&handle), .offset = 0},
+    };
+    if (bt_gatt_read(conn, &probe)) {
+        atomic_set(&rx_status, -2);
+        atomic_clear(&read_pending);
+    }
+}
 static struct bt_gatt_discover_params params;
 static struct bt_uuid_128 frame_uuid = BT_UUID_INIT_128(
     BT_UUID_128_ENCODE(0x5fa6c3e1,0x263e,0x4325,0xa267,0x551d92e31541));
@@ -70,6 +127,7 @@ static void transmit(void *a, void *b, void *c) {
         int idle = k_sem_take(&pending, K_MSEC(250));
         if (peer && !usable(peer)) {
             atomic_clear(&handle);
+            atomic_set(&rx_status, -1);
             bt_conn_unref(peer);
             peer = NULL;
         }
@@ -96,6 +154,8 @@ static void transmit(void *a, void *b, void *c) {
         bool show = active;
         memcpy(frame, latest, sizeof(frame));
         k_spin_unlock(&lock, key);
+        if (show) poll_status(peer);
+        else atomic_set(&rx_status, -1);
         packet[0] = ++seq;
         int room = (int)bt_gatt_get_mtu(peer) - 3 - RGB_HEADER;
         if (room <= 0) continue;
@@ -121,6 +181,12 @@ K_THREAD_DEFINE(rgb_sender, 1792, transmit, NULL, NULL, NULL, K_LOWEST_APPLICATI
 static struct rgb_assembly assembly;
 static int64_t last_frame;
 static bool hosting, was_on;
+static atomic_t display_status;
+static ssize_t read_status(struct bt_conn *conn, const struct bt_gatt_attr *attr,
+                           void *buf, uint16_t len, uint16_t offset) {
+    uint8_t result = atomic_get(&display_status);
+    return bt_gatt_attr_read(conn, attr, buf, len, offset, &result, sizeof(result));
+}
 static struct led_rgb pixels[PIXELS];
 static const struct device *const strip = DEVICE_DT_GET(DT_CHOSEN(zmk_underglow));
 static void display_frame(struct k_work *work);
@@ -132,24 +198,38 @@ static void display_frame(struct k_work *work) {
     bool show = active && k_uptime_get() - last_frame < 800;
     memcpy(frame, latest, sizeof(frame));
     k_spin_unlock(&lock, key);
-    if (!device_is_ready(strip)) return;
+    if (!device_is_ready(strip)) { atomic_set(&display_status, 4); return; }
     if (show) {
         if (!hosting) {
             was_on = false;
             zmk_rgb_underglow_get_state(&was_on);
             if (was_on) zmk_rgb_underglow_off();
+            if (restore_supply() < 0) {
+                atomic_set(&display_status, 3);
+                if (was_on) zmk_rgb_underglow_on();
+                return;
+            }
             hosting = true;
+            /* Let the supply settle without blocking the keyboard workqueue. */
+            k_work_reschedule(&display_work, K_MSEC(12));
+            return;
         }
         for (int i = 0; i < PIXELS; ++i) {
             pixels[i] = (struct led_rgb){.r=frame[3*i], .g=frame[3*i+1], .b=frame[3*i+2]};
         }
-        led_strip_update_rgb(strip, pixels, PIXELS);
+        int rc = led_strip_update_rgb(strip, pixels, PIXELS);
+        atomic_set(&display_status, rc < 0 ? 2 : 1);
         k_work_schedule(&display_work, K_MSEC(800));
     } else if (hosting) {
         hosting = false;
-        memset(pixels, 0, sizeof(pixels));
-        led_strip_update_rgb(strip, pixels, PIXELS);
-        if (was_on) zmk_rgb_underglow_on();
+        atomic_clear(&display_status);
+        bool native_on = false;
+        zmk_rgb_underglow_get_state(&native_on);
+        if (!native_on) {
+            memset(pixels, 0, sizeof(pixels));
+            led_strip_update_rgb(strip, pixels, PIXELS);
+            if (was_on) zmk_rgb_underglow_on();
+        }
     }
 }
 
@@ -173,7 +253,8 @@ static ssize_t receive_frame(struct bt_conn *conn, const struct bt_gatt_attr *at
 
 BT_GATT_SERVICE_DEFINE(corne_rgb_service,
     BT_GATT_PRIMARY_SERVICE(SERVICE_UUID),
-    BT_GATT_CHARACTERISTIC(FRAME_UUID, BT_GATT_CHRC_WRITE_WITHOUT_RESP,
-                           BT_GATT_PERM_WRITE_ENCRYPT, NULL, receive_frame, NULL)
+    BT_GATT_CHARACTERISTIC(FRAME_UUID, BT_GATT_CHRC_WRITE_WITHOUT_RESP | BT_GATT_CHRC_READ,
+                           BT_GATT_PERM_WRITE_ENCRYPT | BT_GATT_PERM_READ_ENCRYPT,
+                           read_status, receive_frame, NULL)
 );
 #endif

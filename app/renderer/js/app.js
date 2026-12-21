@@ -276,12 +276,29 @@ function renderInfo() {
   $('#splitStatus').textContent = i.fw === 'demo' ? 'демо · обе половины' : !i.fw ? 'поток с компьютера'
     : i.split_rgb !== '1' ? 'только главная · обновите обе прошивки'
     : i.peer_rgb === '1' ? 'BLE · приёмник найден' : 'BLE · поиск при запуске эффекта';
+  const checking = i.host_led === '1' || (+i.fx >= 4 && i.rgb === '1');
+  if (checking && i.peer_led !== undefined && i.peer_rgb === '1') {
+    const status = {
+      '-2':'нет ответа о кадрах · проверьте версию второй половины',
+      '-1':'ждём первый кадр',
+      '0':'нет полного кадра',
+      '1':'кадр передан драйверу светодиодов',
+      '2':'ошибка записи светодиодов',
+      '3':'ошибка включения питания',
+      '4':'драйвер светодиодов недоступен'
+    };
+    $('#splitStatus').textContent = (i.side === 'right' ? 'Левая' : 'Правая') + ' · ' +
+      (status[i.peer_led] || 'нет данных');
+  }
   const count = firmwareEffectCount(i);
   $('#fxStatus').textContent = i.fx === undefined ? (i.fw ? '4 режима' : '24 режима') :
     (i.rgb === '0' ? 'Выключено · ' : '') + fxNames[+i.fx] + ' · ' + (+i.fx+1) + '/' + count;
   $('#fxHint').textContent = !i.fw ? 'Подключите клавиатуру или запустите демо.' :
     count < 24 ? 'Прошивка ' + i.fw + ' · доступно режимов: ' + count + '. Для всех 24 обновите обе половины.' :
     'Lower + X переключает режим. Выбор сохраняется на клавиатуре. Скорость влияет на анимации.';
+  if (checking && +i.fx >= 4 && i.peer_led !== undefined) {
+    $('#fxHint').textContent = $('#splitStatus').textContent;
+  }
   $$('[data-efs]').forEach(btn => {
     btn.disabled = !link.connected || !i.fw || +btn.dataset.efs >= count;
     btn.title = +btn.dataset.efs >= count && i.fw ? 'Требуется прошивка с поддержкой 24 режимов' : '';
