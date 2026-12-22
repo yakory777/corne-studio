@@ -15,9 +15,11 @@ import { audio, startAudio, stopAudio } from './audio.js';
 import { initGames, initAchievements } from './games.js';
 import { initTools } from './tools.js';
 import { DemoDevice, zmkName } from './demo.js';
-import { initScreenDesigner } from './screen-designer.js';
+import { initDuo } from './duo.js';
 
-let designer = null;
+import { initLayers, cleanName } from './layer-lab.js';
+import { initPaint, tinted } from './paint.js';
+let paint, layerLab, designer = null;
 let lastKeyTime = performance.now();
 let sysCache = { cpu: 0, ram: 0 };
 
@@ -464,6 +466,7 @@ function onLayer(line) {
 function setActiveLayer(l) {
   if (l === state.layer) return;
   state.layer = l;
+  paint?.update();
   applyLabels(kbs.overview, l);
   applyLabels(kbs.debug, l);
   renderLayerTabs();
@@ -477,7 +480,7 @@ function keysLog(text) {
 /* ================= консоль ================= */
 
 function logLine(text, cls = '') {
-  if (!$('#conFrames').checked && text.startsWith('→ LED FRAME')) return;
+  if (!$('#conFrames').checked && /^(→ LED FRAME|→ DISP (IMG|PEER))/.test(text)) return;
   const el = $('#conLog');
   const span = document.createElement('div');
   span.className = cls;
@@ -507,6 +510,9 @@ function renderLayerTabs() {
 function renderLayers() {
   const km = state.keymap;
   renderLayerTabs();
+  layerLab?.refresh();
+  designer?.refreshLayers();
+  paint?.update();
   applyLabels(kbs.layers, km ? km.cur : 0);
   kbs.layers.clearClass('selected');
   if (km && km.sel !== null) kbs.layers.setClass(km.sel, 'selected', true);
@@ -536,6 +542,10 @@ function applyBinding() {
   if (!km || km.sel === null) return;
   let v = $('#kmBinding').value.trim().replace(/\s+/g, ' ');
   if (!v.startsWith('&')) v = '&' + v;
+  if (!/^&[a-zA-Z_]\w*(?: [^&;{}<>]+)?$/.test(v)) return toast('Проверьте привязку клавиши',true);
+  const target = v.match(/^&(?:to|mo|tog|lt|sl) (\d+)/);
+  if(target && +target[1]>=km.model.layers.length)return toast('Такого слоя нет',true);
+  layerLab.mark();
   km.model.layers[km.cur].bindings[km.sel] = v;
   km.dirty = true;
   renderLayers();
@@ -589,6 +599,7 @@ function fillEffectSelect() {
 }
 
 function syncParamsUI() {
+  paint?.update();
   const eff = effectOf(light.id);
   const p = light.params;
   const used = new Set(EFFECTS[eff].params);
@@ -651,6 +662,7 @@ function computeFrame(forDevice = false) {
   const baseOn = !forDevice || streaming;
   return leds.map((l) => {
     let c = baseOn ? renderFn(l, t, ctx) : [0, 0, 0];
+    if(baseOn) c=tinted(l,t,c,light.params,forDevice?state.layer:paint?.scope()??state.layer,state.pressed);
     for (const o of list) {
       const v = o.fn(l, t, c);
       if (v) c = v;
@@ -730,7 +742,7 @@ async function saveMode() {
   const name = await pick('Название режима', [], { input: EFFECTS[effectOf(light.id)].name });
   if (!name) return;
   const modes = settings.customModes || [];
-  modes.push({ name, effect: effectOf(light.id), params: { ...light.params } });
+  modes.push({ name, effect: effectOf(light.id), params: structuredClone(light.params) });
   await saveSettings({ customModes: modes });
   light.id = 'c:' + (modes.length - 1);
   fillEffectSelect();
@@ -881,6 +893,18 @@ function resolveBinding(pos) {
 }
 
 /** Значения подстановок для конструктора экрана */
+function layerTips(idx){
+  const layers=getLayers(), layer=layers[idx]||layers[0];
+  const base=layers[0].bindings;
+  const items=[];
+  for(const [pos,binding] of layer.bindings.entries()){
+    if(binding==='&trans'||binding==='&none'||binding===base[pos])continue;
+    const label=keyLabel(binding,layers);
+    items.push(keyLabel(base[pos],layers).slice(0,3)+' '+label.slice(0,6));
+    if(items.length===4)break;
+  }
+  return items.length?[items.slice(0,2).join('   '),items.slice(2).join('   ')]:['Lower + X  RGB','Lower + Z  Вкл'];
+}
 function screenVars() {
   const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
@@ -891,6 +915,7 @@ function screenVars() {
   const w = tools ? tools.screenLines('weather') : null;
   const days = stats ? (settings.stats || { days: {} }) : null;
   const today = new Date().toISOString().slice(0, 10);
+  const [tip1,tip2] = layerTips(state.layer);
   return {
     time: `${pad(now.getHours())}:${pad(now.getMinutes())}`,
     sec: `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`,
@@ -908,7 +933,8 @@ function screenVars() {
     pomodoro: tl ? tl[1] : '',
     pet: pet ? pet[0] : '',
     profile: $('#profNow') ? $('#profNow').textContent : '',
-    layernum: state.layer,
+    tip1,tip2,
+    layernum: state.layer, fxname: streaming ? EFFECTS[effectOf(light.id)]?.name : fxNames[+i.fx] || 'ZMK',
     app: activeProc || '—',
     hour: pad(now.getHours()), min: pad(now.getMinutes()),
     year: now.getFullYear(), month: now.toLocaleDateString('ru-RU', { month: 'long' }),
@@ -999,9 +1025,10 @@ function applyLight(spec) {
     return;
   }
   light.id = spec;
+  if(!spec.startsWith('c:'))light.params={...light.params,paint:undefined};
   if (spec.startsWith('c:')) {
     const m = (settings.customModes || [])[+spec.slice(2)];
-    if (m) light.params = { ...DEFAULT_PARAMS, ...m.params };
+    if (m) light.params = structuredClone({ ...DEFAULT_PARAMS, ...m.params });
   }
   fillEffectSelect();
   syncParamsUI();
@@ -1284,8 +1311,11 @@ async function init() {
   $('#connectBtn').onclick = () => (link.connected ? link.disconnect() : connect());
   $('#demoBtn').onclick = startDemo;
 
+  layerLab = initLayers({$,get:()=>state.keymap,render:renderLayers,pick,toast,load:loadKeymapText});
   // Слои
+  const canReplace=async()=>!state.keymap?.dirty || await pick('Открыть файл без сохранения текущих изменений?', [{label:'Открыть другой файл',value:true}]);
   $('#kmOpen').onclick = async () => {
+    if(!await canReplace())return;
     const f = await cs.keymap.open();
     if (!f) return;
     try { loadKeymapText(f); } catch (e) { toast('Не удалось разобрать файл: ' + e.message, true); }
@@ -1293,10 +1323,10 @@ async function init() {
   const openFromRepo = async () => {
     const p = settings.repoDir && (await cs.repo.keymapPath(settings.repoDir));
     if (!p) return toast('В папке репозитория нет config/corne.keymap', true);
-    try { loadKeymapText(await cs.keymap.read(p)); } catch (e) { toast('Не удалось разобрать файл: ' + e.message, true); }
+    try { const file=await cs.keymap.read(p);loadKeymapText(file); } catch (e) { toast('Не удалось разобрать файл: ' + e.message, true); }
   };
   $('#kmFromRepo').hidden = !settings.repoDir;
-  $('#kmFromRepo').onclick = openFromRepo;
+  $('#kmFromRepo').onclick = async()=>{if(await canReplace()) await openFromRepo();};
   picker = renderPicker($('#picker'), {
     getLayers: () => (state.keymap ? state.keymap.model.layers : []),
     onPick: (binding) => {
@@ -1311,21 +1341,29 @@ async function init() {
   $('#kmLayerName').onchange = () => {
     const km = state.keymap;
     if (!km) return;
-    km.model.layers[km.cur].name = $('#kmLayerName').value.trim() || km.model.layers[km.cur].node;
+    try {const name=cleanName($('#kmLayerName').value);layerLab.mark();km.model.layers[km.cur].name=name;}
+    catch(e){toast(e.message,true);renderLayers();return;}
     km.dirty = true;
     renderLayers();
   };
   $('#kmSave').onclick = () => saveKeymap(false);
   $('#kmSaveAs').onclick = () => saveKeymap(true);
 
-  // Подсветка
+  paint=initPaint({$,kb:kbs.light,leds,params:()=>light.params,layers:getLayers,active:()=>state.layer,labels:applyLabels,save:()=>{
+    if(light.id.startsWith('c:')){
+      const m=settings.customModes?.[+light.id.slice(2)];
+      if(m){m.params=structuredClone(light.params);saveSettings({customModes:settings.customModes});}
+    }
+    saveSettings({light});
+  }});
   fillEffectSelect();
   syncParamsUI();
   $('#effSelect').onchange = () => {
     light.id = $('#effSelect').value;
+    if(!light.id.startsWith('c:'))light.params={...light.params,paint:undefined};
     if (light.id.startsWith('c:')) {
       const m = settings.customModes[+light.id.slice(2)];
-      light.params = { ...DEFAULT_PARAMS, ...m.params };
+      light.params = structuredClone({ ...DEFAULT_PARAMS, ...m.params });
     }
     syncParamsUI();
   };
@@ -1448,7 +1486,18 @@ async function init() {
     notify: (ok) => { flashNotify(ok ? '00ff60' : 'ff2020', 2500); if (designer) designer.trigger(ok ? 'build_ok' : 'build_fail'); },
     beforeBuild: async () => {
       const km = state.keymap;
-      if (km && km.dirty && km.path) await saveKeymap(false, true);
+      if (km && km.dirty) {
+          await saveKeymap(false,true);
+          if(km.dirty)throw Error('Сохранение раскладки отменено');
+        }
+        if(km?.path && settings.repoDir){
+          const expected=await cs.repo.keymapPath(settings.repoDir);
+          const norm=p=>String(p).replaceAll('\\','/').toLowerCase();
+          if(!expected || norm(expected)!==norm(km.path)){
+            const ok=await pick('В сборку войдёт другая раскладка',[{label:'Использовать config/corne.keymap из репозитория',sub:expected||settings.repoDir,value:true}]);
+            if(!ok)throw Error('Сборка отменена. Сохраните раскладку в config/corne.keymap.');
+          }
+        }
     },
     onRepoDir: async () => {
       $('#kmFromRepo').hidden = false;
@@ -1501,7 +1550,9 @@ async function init() {
 
   // Конструктор экрана
   setInterval(async () => { try { sysCache = await cs.sysStats(); } catch { /* нет */ } }, 2000);
-  designer = initScreenDesigner({
+  designer = initDuo({
+    openFirmware:()=>showTab('firmware'),
+    info:()=>state.info, side:mainSide, layers:getLayers,
     $, settings, saveSettings, toast, link,
     currentTab: () => currentTab,
     canImage: () => state.info.img === '1',

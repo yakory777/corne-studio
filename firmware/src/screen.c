@@ -66,7 +66,7 @@ static void build_status(char *out, size_t len) {
         snprintf(out, len, "L%d  BT%d  %d%%", idx, prof + 1, CT_BATTERY());
     }
 #else
-    snprintf(out, len, "R  %d%%", CT_BATTERY());
+    snprintf(out, len, "%s  %d%%", IS_ENABLED(CONFIG_SHIELD_CORNE_RIGHT) ? "R" : "L", CT_BATTERY());
 #endif
 }
 

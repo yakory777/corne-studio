@@ -11,6 +11,8 @@ jobs:
         with:
           node-version: 24
       - run: node tests/split.mjs
+      - run: node tests/studio.mjs
+      - run: gcc -std=c11 -Wall -Wextra -Werror tests/oled.c -o /tmp/oled && /tmp/oled
       - run: node tests/builtin.mjs
       - run: node tests/rgb-ui.mjs
       - run: gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined tests/builtin.c -o /tmp/builtin && /tmp/builtin

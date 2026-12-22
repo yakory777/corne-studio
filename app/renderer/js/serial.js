@@ -139,5 +139,7 @@ export function parseInfo(line) {
     const i = kv.indexOf('=');
     if (i > 0) out[kv.slice(0, i)] = kv.slice(i + 1);
   });
+  const tail=line.match(/\slayer_name=(.*)$/);
+  if(tail)out.layer_name=tail[1].trim();
   return out;
 }

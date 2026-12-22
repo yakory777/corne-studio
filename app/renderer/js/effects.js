@@ -21,7 +21,22 @@ const centerOf = (led) => (led.half === 'L' ? [3.5, 2.2] : [10.5, 2.2]);
 
 const LAYER_COLORS = ['#3b82f6', '#22c55e', '#f97316', '#a855f7', '#ef4444', '#eab308'];
 
+const duo = (name,weight,reactive=false)=>({
+  name, reactive, params:['color1','color2','size','speed'],
+  fn:(l,t,p,c)=>mix(hexToRgb(p.color1),hexToRgb(p.color2),weight(l,t*p.speed,p.size,c,t))
+});
+const pulse=x=>.5+.5*Math.cos(x);
 export const EFFECTS = {
+  aurora:duo('Северное сияние',(l,t,s)=>pulse(l.x/s*.85+Math.sin(l.y*2+t)+t)),
+  twin:duo('Двойная спираль',(l,t,s)=>pulse(Math.atan2(l.y-2,l.x-7)*2+t*3+Math.hypot(l.x-7,l.y-2)/s)),
+  horizon:duo('Горизонт',(l,t,s)=>pulse((l.y-2)/s+Math.sin(t+l.x*.45))),
+  train:duo('Погоня',(l,t,s)=>pulse(l.x/s-t*4)**8),
+  rain:duo('Цифровой дождь',(l,t,s)=>pulse(l.y/s-t*3+Math.sin(Math.floor(l.x)*31)*5)**5),
+  spark:duo('Искры',(l,t,s)=>pulse((l.index*13+l.x*3)/s+t*(1+l.index%4))**12),
+  sonar:duo('Сонар',(l,t,s)=>pulse(Math.hypot(l.x-7,l.y-2)/s-t*4)**4),
+  mirror:duo('Эхо второй руки',(l,t,s,c,now)=>Math.max(0,...c.presses.map(k=>1-(now-k.t)*1.6*t/Math.max(.001,now)-Math.hypot(l.x+k.x-14,l.y-k.y)/s)),true),
+  cross:duo('Перекрестие',(l,t,s,c,now)=>Math.max(0,...c.presses.map(k=>1-(now-k.t)*2*t/Math.max(.001,now)-Math.min(Math.abs(l.x-k.x),Math.abs(l.y-k.y))*3/s)),true),
+  wake:duo('Шлейф печати',(l,t,s,c,now)=>Math.max(0,...c.presses.map(k=>1-(now-k.t)*1.3-Math.hypot(l.x-k.x-(now-k.t)*t*6/Math.max(.001,now),l.y-k.y)/s)),true),
   solid: {
     name: 'Сплошной цвет',
     params: ['color1'],

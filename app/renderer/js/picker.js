@@ -5,6 +5,8 @@ const kp = (list) => list.map((k) => `&kp ${k}`);
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
 export const CATEGORIES = [
+  { id:'shortcuts',name:'Комбинации',items:()=>kp(['LC(C)','LC(V)','LC(X)','LC(Z)','LC(LS(Z))','LC(S)','LC(A)','LC(F)','LC(W)','LC(T)','LC(LS(T))','LC(TAB)','LA(TAB)','LA(F4)','LG(D)','LG(E)','LG(L)','LG(LS(S))','LC(LS(ESC))']) },
+  { id:'dual',name:'Тап / удержание',items:layers=>['&mt LCTRL ESC','&mt LSHFT SPACE','&mt LALT TAB','&mt LGUI RET',...layers.flatMap((l,i)=>['&lt '+i+' SPACE','&lt '+i+' RET','&lt '+i+' BSPC'])] },
   { id: 'letters', name: 'Буквы', items: () => kp(LETTERS) },
   { id: 'nums', name: 'Цифры и F', items: () => kp(['N1', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9', 'N0', ...Array.from({ length: 12 }, (_, i) => `F${i + 1}`)]) },
   { id: 'sym', name: 'Символы', items: () => kp(['MINUS', 'EQUAL', 'LBKT', 'RBKT', 'BSLH', 'SEMI', 'SQT', 'GRAVE', 'COMMA', 'DOT', 'FSLH', 'EXCL', 'AT', 'HASH', 'DOLLAR', 'PRCNT', 'CARET', 'AMPS', 'STAR', 'LPAR', 'RPAR', 'UNDER', 'PLUS', 'LBRC', 'RBRC', 'PIPE', 'COLON', 'DQT', 'LT', 'GT', 'QMARK', 'TILDE']) },

@@ -65,9 +65,9 @@ const GLYPHS = {
   key: ['#######.', '#.....#.', '#.###.#.', '#.....#.', '#######.', '.#####..', '........', '........'],
   moon: ['..###...', '.##.....', '##......', '##......', '##......', '.##...#.', '..####..', '........'],
 };
-export const ANIMS = { stars: 'Звёзды', matrix: 'Матрица', snow: 'Снег', eq: 'Эквалайзер (звук ПК)', wave: 'Волна', bounce: 'Прыгающий мяч', life: 'Игра «Жизнь»', typing: 'Пульс печати' };
+export const ANIMS = { orbit:'Орбиты',skyline:'Ночной город',ripples:'Круги',scope:'Осциллограф',tunnel:'Тоннель',dna:'Спираль', stars: 'Звёзды', matrix: 'Матрица', snow: 'Снег', eq: 'Эквалайзер (звук ПК)', wave: 'Волна', bounce: 'Прыгающий мяч', life: 'Игра «Жизнь»', typing: 'Пульс печати' };
 
-export const VARS = {
+export const VARS = { '{tip1}':'команды слоя, строка 1', '{tip2}':'команды слоя, строка 2', '{side}':'сторона экрана', '{fxname}':'режим подсветки',
   '{time}': 'время 12:34', '{sec}': 'время 12:34:56', '{date}': 'дата 8 нояб.', '{day}': 'день недели', '{bat}': 'заряд %',
   '{layer}': 'слой', '{bt}': 'профиль BT', '{wpm}': 'слов/мин', '{presses}': 'нажатий сегодня', '{cpu}': 'CPU %', '{ram}': 'RAM %',
   '{weather}': 'погода', '{temp}': 'температура', '{claude}': 'статус Claude', '{pomodoro}': 'Pomodoro', '{pet}': 'питомец', '{profile}': 'профиль',
@@ -164,6 +164,30 @@ function drawAnim(g, el, t, v) {
   g.beginPath(); g.rect(x, y, w, h); g.clip();
   const px = (a, b) => g.fillRect(Math.round(a), Math.round(b), 1, 1);
   switch (el.anim) {
+    case 'orbit': {
+      for(let j=0;j<3;j++){
+        const a=t*(1+j*.35)+j*2, r=w*(.19+j*.12);
+        g.beginPath();g.ellipse(x+w/2,y+h/2,r,h*(.12+j*.09),0,0,Math.PI*2);g.stroke();
+        g.fillRect(x+w/2+r*Math.cos(a)-1,y+h/2+h*(.12+j*.09)*Math.sin(a)-1,3,3);
+      } break;
+    }
+    case 'skyline': {
+      for(let j=0;j<w;j+=8){
+        const top=Math.round(h*(.23+.6*Math.abs(Math.sin(j*35.4))));
+        g.strokeRect(x+j+.5,y+top+.5,7,h-top);
+        for(let cy=top+3;cy<h-1;cy+=4)for(let k=2;k<7;k+=3)
+          if(Math.sin(j*5+cy*7+k+Math.floor(t/2))>.1)px(x+j+k,y+cy);
+      }
+      for(let j=0;j<18;j++)px(x+(j*41)%w,y+((j*23)%Math.max(1,h/4)));break;
+    }
+    case 'ripples':
+      for(let j=0;j<6;j++){const r=1+(j*12+t*14)%72;g.beginPath();g.ellipse(x+w/2,y+h/2,r,r*.37,0,0,Math.PI*2);g.stroke();}break;
+    case 'scope':
+      for(let j=0;j<w;j++){const k=(j+t*30)%48;px(x+j,y+h*(.55+.05*Math.sin(j/5)+.22*Math.exp(-((k-20)**2)/14)-.48*Math.exp(-((k-24)**2)/4)));if(j%6===0)px(x+j,y+h/2);}break;
+    case 'tunnel':
+      for(let j=0;j<8;j++){const r=((j/8+t*.34)%1)**2;g.strokeRect(x+(w-w*r)/2,y+(h-h*r)/2,w*r,h*r);}break;
+    case 'dna':
+      for(let j=0;j<w;j++){const dy=Math.sin(t*2+j/10)*h*.4;px(x+j,y+h/2+dy);px(x+j,y+h/2-dy);if(j%5===0)g.fillRect(x+j,y+h/2-dy,1,dy*2);}break;
     case 'stars': {
       if (!st) { const r = rnd(7); st = Array.from({ length: 40 }, () => ({ x: r() * w, y: r() * h, s: 0.3 + r() * 1.7 })); animState.set(key, st); }
       for (const s of st) { const xx = (s.x - t * 20 * s.s) % w; px(x + (xx < 0 ? xx + w : xx), y + s.y); if (s.s > 1.4) px(x + (xx < 0 ? xx + w : xx) + 1, y + s.y); }
@@ -521,6 +545,14 @@ export const newId = () => `e${Date.now().toString(36)}${uid++}`;
 const el = (type, props) => ({ id: newId(), type, ...structuredClone(ELEMENT_TYPES[type].defaults), ...props });
 
 export const TEMPLATES = {
+  tips: {name:'Команды слоя',make:()=>({elements:[el('text',{text:'{layer}',size:10,bold:true}),el('text',{text:'{tip1}',size:9,y:11,font:'mono'}),el('text',{text:'{tip2}',size:9,y:21,font:'mono'})]})},
+  ...Object.fromEntries(['orbit','skyline','ripples','scope','tunnel','dna'].map(anim=>[anim,{name:ANIMS[anim],make:()=>({elements:[el('anim',{anim})]})}])),
+  tempo: {name:'Темп печати', make:()=>({elements:[el('text',{text:'{wpm} WPM',size:18,bold:true}),el('text',{text:'Сегодня  {presses}',y:20,size:10})]})},
+  focus2: {name:'Фокус',make:()=>({elements:[el('text',{text:'{profile}',size:10,align:'center'}),el('text',{text:'{time}',size:18,bold:true,align:'center',y:12})]})},
+  desk: {name:'Станция',make:()=>({elements:[el('text',{text:'{side}   BT{bt}   {layer}',bold:true}),el('line',{y:15,y2:15}),el('text',{text:'{app}',size:11,y:18})]})},
+  colorway: {name:'Режим RGB',make:()=>({elements:[el('text',{text:'RGB   /   {layer}',size:10}),el('text',{text:'{fxname}',size:16,bold:true,y:12})]})},
+  studio: {name:'Мастерская',make:()=>({elements:[el('frame',{radius:3}),el('text',{text:'ХИМЕРА',x:6,y:4,size:18,bold:true}),el('text',{text:'{side}',align:'right',x:-5,y:5,size:16}),el('line',{x:6,y:25,x2:120,y2:25,dash:true})]})},
+  cpu2: {name:'Телеметрия',make:()=>({elements:[el('text',{text:'CPU {cpu}%    RAM {ram}%',size:10}),el('bar',{value:'{cpu}',y:14,h:5}),el('bar',{value:'{ram}',y:23,h:5})]})},
   bigclock: { name: 'Большие часы', make: () => ({ elements: [el('text', { x: 0, y: 1, size: 26, bold: true, align: 'center', text: '{time}' })] }) },
   status: {
     name: 'Статус клавиатуры',

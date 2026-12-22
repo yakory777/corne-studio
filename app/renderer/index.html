@@ -21,7 +21,7 @@
     <button class="nav-btn" data-tab="stats"><span>▤</span>Статистика</button>
     <button class="nav-btn" data-tab="firmware"><span>⇩</span>Прошивка</button>
     <button class="nav-btn" data-tab="debug"><span>⚙</span>Дебаг</button>
-    <div class="nav-foot" id="navFoot">v0.7.0</div>
+    <div class="nav-foot" id="navFoot">v0.8.1</div>
   </aside>
 
   <main>
@@ -103,13 +103,19 @@
     <!-- ============ СЛОИ ============ -->
     <section class="tab" id="tab-layers">
       <div class="card">
-        <div class="row">
-          <button class="btn" id="kmOpen">Открыть corne.keymap</button>
+        <div class="row wrap">
+          <button class="btn primary" id="kmNew">Новая раскладка</button><button class="btn" id="kmOpen">Открыть corne.keymap</button>
           <button class="btn" id="kmFromRepo" hidden>Из папки репозитория</button>
           <button class="btn" id="kmSave" disabled>Сохранить</button>
           <button class="btn" id="kmSaveAs" disabled>Сохранить как…</button>
           <button class="btn" id="kmPdf">Шпаргалка PDF</button>
           <span class="muted" id="kmPath">Файл не открыт</span>
+        </div>
+        <div id="layerLab" hidden>
+          <div class="row wrap"><button class="btn primary" id="kmAdd">＋ Слой</button><button class="btn" id="kmEnter">Вход на слой</button>
+          <button class="btn" id="kmDrop" title="Удалять можно последний слой без ссылок">Удалить последний</button><span class="grow"></span>
+          <button class="btn" id="kmUndo">↶ Отменить</button><button class="btn" id="kmRedo">↷ Вернуть</button></div>
+          <div class="hint" id="kmReach"></div>
         </div>
         <div class="row layer-tabs" id="layerTabs"></div>
         <div id="layersKb" class="kb-wrap"></div>
@@ -159,6 +165,17 @@
         <div class="card">
           <h2>Предпросмотр</h2>
           <div id="lightKb" class="kb-wrap"></div>
+          <div class="row wrap"><label class="check"><input id="paintOn" type="checkbox">Цвет по клавишам</label>
+          <select id="paintScope"></select><span id="paintCount" class="tag"></span></div>
+          <div class="row wrap"><input type="color" value="#59ecff" id="brush" title="Цвет кисти">
+          <label class="check"><input type="checkbox" id="erase">Ластик</label>
+          <select id="paintMotion"><option value="fixed">Заливка</option><option value="blend">Поверх эффекта</option><option value="breathe">Дыхание</option><option value="touch">При нажатии</option></select>
+          <button class="btn" id="paintUndo">↶</button><button class="btn" id="paintClear">Очистить</button></div>
+          <div id="zones" class="row wrap"></div>
+          <div class="row wrap"><span class="muted">Снизу</span><div id="underPaint"></div></div>
+          <div class="row"><b>Палитры</b><span class="grow"></span><select id="paintPattern"><option value="horizontal">Градиент</option><option value="sides">Половины</option><option value="rows">Ряды</option><option value="pulse">Чередование</option></select></div>
+          <div id="paints"></div>
+          <div class="row wrap"><input type="color" id="paint1" value="#0025ee" title="Первый цвет"><input type="color" id="paint2" value="#b213ff" title="Второй цвет"><input type="color" id="paint3" value="#ff7a00" title="Третий цвет"><button class="btn" id="paintCustom">Своя палитра</button></div><p class="hint">Нажмите на клавишу или зону, чтобы окрасить её. Ластик открывает нижний цвет. Сохраните результат как свой режим. Для работы нужен запущенный Corne Studio.</p>
         </div>
       </div>
       <div class="card">
@@ -183,7 +200,23 @@
 
     <!-- ============ ЭКРАН ============ -->
     <section class="tab" id="tab-screen">
-      <div class="card sd-card">
+      <div class="card duo">
+        <div class="row wrap"><h2 style="margin:0">Экраны</h2><span id="duoStatus" class="tag"></span><span class="grow"></span>
+          <button class="btn primary" id="bothOn">Включить оба</button><button class="btn" id="bothOff">Остановить</button></div>
+        <div class="duo-panes">
+          <button id="duo0"><span><b></b><small></small></span><canvas width="128" height="32"></canvas></button>
+          <button id="duo1"><span><b></b><small></small></span><canvas width="128" height="32"></canvas></button>
+        </div>
+        <div class="row wrap" id="peerActions">
+          <button class="btn" id="peerOn">Включить второй экран</button>
+          <span class="grow" id="peerNote" role="status"></span>
+          <button class="btn" id="peerFirmware" hidden>К прошивке</button>
+        </div>
+        <div class="row wrap" id="duoPairs"><b>Добавить пару</b></div>
+        <div class="row wrap"><button class="btn" id="copyPage">Копировать страницу на другой экран</button>
+        <span class="hint">Нажмите на экран для настройки. BLE обновляется медленнее USB. Для смены страниц оставьте приложение открытым.</span></div>
+      </div>
+      <div id="designerPrimary"><div class="card sd-card">
         <div class="row wrap">
           <h2 style="margin:0">Конструктор экрана</h2>
           <span class="tag">картинка 128×32 · кириллица · анимации</span>
@@ -198,9 +231,10 @@
             <div class="row"><select id="sdTemplate" class="grow"></select><button class="btn" id="sdAddPage">+ Страница</button></div>
             <div id="sdPageProps">
               <div class="row"><input id="sdPageName" class="grow" /><label>сек <input type="number" id="sdPageDur" min="1" style="width:60px" /></label></div>
+              <div class="row"><label>Когда показывать</label><select class="grow" id="sdLayer"></select></div>
               <div class="row"><label>Переход</label><select id="sdPageTrans" class="grow"></select></div>
               <div class="row"><label class="check"><input type="checkbox" id="sdPageInv" /> Инверсия</label>
-                <span class="grow"></span><button class="btn ghost" id="sdUpPage">↑ выше</button><button class="btn ghost" id="sdDelPage">Удалить</button></div>
+                <span class="grow"></span><button class="btn ghost" id="sdClone">Копия</button><button class="btn ghost" id="sdUpPage">↑ выше</button><button class="btn ghost" id="sdDelPage">Удалить</button></div>
             </div>
           </div>
           <div>
@@ -254,7 +288,7 @@
           <p class="hint">Файл дизайна (.json) — все страницы, картинки, реакции. Можно делиться с другими владельцами Corne.</p>
         </div>
       </div>
-      <div class="grid2">
+      </div><div class="grid2" id="legacyBlock">
         <div class="card">
           <h2>Простой текст <span class="tag">для старой прошивки · 3 строки латиницей</span></h2>
           <div class="row">

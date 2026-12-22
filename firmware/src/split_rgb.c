@@ -8,6 +8,8 @@
 #include <zephyr/drivers/led_strip.h>
 #include <zmk/rgb_underglow.h>
 #include "split_rgb.h"
+#include "oled_wire.h"
+#include "corne_tool.h"
 #include <zephyr/init.h>
 #if DT_HAS_COMPAT_STATUS_OKAY(zmk_ext_power_generic)
 #include <drivers/ext_power.h>
@@ -136,11 +138,18 @@ static uint8_t found(struct bt_conn *conn, const struct bt_gatt_attr *attr,
 }
 
 static atomic_t tx_error, tx_acks;
-static uint8_t request_bytes[FX_PACKET];
+static uint8_t request_bytes[20];
 static struct bt_gatt_write_params request;
 int split_rgb_error(void) { return (int)atomic_get(&tx_error); }
 int split_rgb_acks(void) { return (int)atomic_get(&tx_acks); }
+static void confirmed(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_params *params);
+#include "oled_tx.inc"
 static void confirmed(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_params *params) {
+    if (request_bytes[1]==OLED_MARK) {
+        panel_done(err);
+        k_sem_give(&tx_slot);
+        return;
+    }
     atomic_set(&tx_error, err);
     if (!err) atomic_inc(&tx_acks);
     k_sem_give(&tx_slot);
@@ -171,16 +180,16 @@ static void transmit(void *a, void *b, void *c) {
     struct bt_conn *peer = NULL;
     uint8_t seq = 0;
     for (;;) {
-        int idle = k_sem_take(&pending, K_MSEC(250));
+        int idle = k_sem_take(&pending, K_MSEC((atomic_get(&panel_wait) || panel_pending()) ? 8 : 250));
         if (peer && !usable(peer)) {
             atomic_clear(&handle);
             atomic_set(&rx_status, -1);
             bt_conn_unref(peer);
             peer = NULL;
         }
-        if (idle) continue;
+        if (idle && !panel_pending()) continue;
         if (!peer) bt_conn_foreach(BT_CONN_TYPE_LE, find_peer, &peer);
-        if (!peer) continue;
+        if (!peer) { if (idle) k_sleep(K_MSEC(150)); continue; }
         if (!atomic_get(&handle)) {
             params = (struct bt_gatt_discover_params){
                 .uuid = &frame_uuid.uuid, .func = found,
@@ -196,6 +205,7 @@ static void transmit(void *a, void *b, void *c) {
                 continue;
             }
         }
+        if (idle) { panel_step(peer); continue; }
         uint8_t frame[RGB_BYTES], packet[RGB_BYTES + RGB_HEADER];
         k_spinlock_key_t key = k_spin_lock(&lock);
         bool show = active, builtin = local_effect;
@@ -225,6 +235,11 @@ static void transmit(void *a, void *b, void *c) {
                 break;
             }
             off += count;
+        }
+        /* On slow links a continuous host RGB stream can consume every idle slot. */
+        if (panel_pending() && !k_sem_take(&tx_slot,K_MSEC(45))) {
+            k_sem_give(&tx_slot);
+            panel_step(peer);
         }
     }
 }
@@ -295,9 +310,15 @@ static void display_frame(struct k_work *work) {
     }
 }
 
+#if IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY)
+#include "oled_rx.inc"
+#endif
 static ssize_t receive_frame(struct bt_conn *conn, const struct bt_gatt_attr *attr,
                              const void *buf, uint16_t len, uint16_t offset, uint8_t flags) {
     if (offset) return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
+#if IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY)
+    if (len>=2 && ((const uint8_t *)buf)[1]==OLED_MARK) return panel_receive(buf,len);
+#endif
     k_spinlock_key_t key = k_spin_lock(&lock);
     const uint8_t *p = buf;
     bool builtin = len >= 2 && p[1] == RGB_EFFECT;

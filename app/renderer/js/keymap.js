@@ -48,6 +48,8 @@ export function parseKeymap(text) {
       layer.nStart = bodyStart + n.index + n[0].indexOf('"') + 1;
       layer.nEnd = layer.nStart + n[1].length;
     }
+    layer.nodeStart=base+m.index; layer.bodyStart=bodyStart;
+    layer.nodeEnd=base+re.lastIndex+(inner.slice(re.lastIndex).match(/^\s*;/)?.[0].length||0);
     layers.push(layer);
   }
   if (!layers.length) throw new Error('Слои не найдены');
@@ -76,6 +78,7 @@ export function serializeKeymap(model) {
   const edits = [];
   for (const l of model.layers) {
     edits.push({ s: l.bStart, e: l.bEnd, t: formatBindings(l.bindings) });
+    if(l.nStart < 0 && l.name!==l.node) edits.push({s:l.bodyStart,e:l.bodyStart,t:'\n            display-name = "'+l.name.replace(/["\\]/g,'')+'";'});
     if (l.nStart >= 0) edits.push({ s: l.nStart, e: l.nEnd, t: l.name.replace(/"/g, '') });
   }
   edits.sort((a, b) => b.s - a.s);

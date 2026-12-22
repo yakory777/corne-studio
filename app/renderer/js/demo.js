@@ -52,7 +52,7 @@ export class DemoDevice {
       case 'INFO': case 'HELLO': {
         const layer = Math.max(...this.layers);
         const names = ['QWERTY', 'NUMBER', 'SYMBOL'];
-        return this.emit(`INFO fw=demo side=${this.side} role=central leds=${this.leds} bat=${this.bat} usb=1 profile=0 layer=${layer} rgb=${this.rgbOn ? 1 : 0} host_led=${this.hostLed ? 1 : 0} display=1 img=1 split_rgb=1 peer_rgb=1 fx_count=24 fx=${this.fx} fx_h=${this.hsb[0]} fx_s=${this.hsb[1]} fx_b=${this.hsb[2]} fx_speed=${this.speed} layer_name=${names[layer] || '-'}`);
+        return this.emit(`INFO fw=demo oled2=1 side=${this.side} role=central leds=${this.leds} bat=${this.bat} usb=1 profile=0 layer=${layer} rgb=${this.rgbOn ? 1 : 0} host_led=${this.hostLed ? 1 : 0} display=1 img=1 split_rgb=1 peer_rgb=1 fx_count=24 fx=${this.fx} fx_h=${this.hsb[0]} fx_s=${this.hsb[1]} fx_b=${this.hsb[2]} fx_speed=${this.speed} layer_name=${names[layer] || '-'}`);
       }
       case 'KEYS': return ok();
       case 'LED': {
@@ -93,6 +93,7 @@ export class DemoDevice {
         this.changed();
         return ok();
       case 'DISP':
+        if(sub==='PEER'){this.peerImage=rest[0]==='OFF'?null:rest[1];return;}
         if (sub === 'LINE') this.display.lines[+rest[0]] = rest.slice(1).join(' ');
         if (sub === 'AUTO') this.display.auto = rest[0] === '1';
         if (sub === 'TEST') this.display.test = +rest[0];

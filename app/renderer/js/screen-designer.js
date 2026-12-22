@@ -11,10 +11,18 @@ export const EVENTS = {
 };
 const TRANSITIONS = { none: 'без перехода', slide: 'сдвиг влево', up: 'сдвиг вверх', dissolve: 'растворение' };
 
+export function rotationFor(pages,layer){
+  const indices=pages.map((_,i)=>i);
+  const local=indices.filter(i=>pages[i].onlyLayer>=0 && pages[i].onlyLayer===layer);
+  const all=indices.filter(i=>!(pages[i].onlyLayer>=0));
+  return local.length?local:all.length?all:[0];
+}
 export function initScreenDesigner(ctx) {
-  const $$ = (q) => [...document.querySelectorAll(q)];
+  const $$ = (q) => [...ctx.root.querySelectorAll(q)];
   const { $, settings, saveSettings, toast, link, vars, canImage, onEnable } = ctx;
-  const design = settings.screenDesign || { enabled: false, contrast: 160, pages: [makePage('status'), makePage('bigclock')] };
+  const design = settings[ctx.storageKey] || { enabled:false, contrast:160, pages:ctx.remote?[makePage('segclock')]:[makePage('status'),makePage('bigclock')] };
+  let localHits=[],lastSent=0;
+  const textMode=()=>link.write(ctx.remote?'DISP PEER OFF':'DISP MODE TEXT');
   design.events = design.events || {};
   design.idle = design.idle || { page: -1, sec: 120 };
   design.night = design.night || { on: false, from: '23:00', to: '07:00', contrast: 8 };
@@ -28,7 +36,7 @@ export function initScreenDesigner(ctx) {
   let lastHex = '';
   let showIdx = 0;
   let showSince = performance.now();
-  const save = () => saveSettings({ screenDesign: design });
+  const save = () => saveSettings({ [ctx.storageKey]: design });
   const page = () => design.pages[curPage];
 
   /* ---------------- страницы ---------------- */
@@ -47,6 +55,12 @@ export function initScreenDesigner(ctx) {
     const p = page();
     $('#sdPageProps').hidden = !p;
     if (!p) return;
+    const layerBox=$('#sdLayer');
+    layerBox.replaceChildren(new Option('Общая ротация','-1'));
+    const layers=ctx.layers?.()||[];
+    layers.forEach((l,i)=>layerBox.append(new Option('Слой '+i+' · '+l.name,String(i))));
+    if(p.onlyLayer>=layers.length)layerBox.append(new Option('Слой '+p.onlyLayer,String(p.onlyLayer)));
+    layerBox.value=String(p.onlyLayer??-1);
     $('#sdPageName').value = p.name;
     $('#sdPageDur').value = p.duration;
     $('#sdPageInv').checked = !!p.invert;
@@ -240,7 +254,7 @@ export function initScreenDesigner(ctx) {
       return;
     }
     const [x, y] = [fx, fy];
-    const hits = lastHitBoxes().filter((b) => x >= b.x - 1 && x <= b.x + b.w + 1 && y >= b.y - 1 && y <= b.y + b.h + 1);
+    const hits = localHits.filter((b) => x >= b.x - 1 && x <= b.x + b.w + 1 && y >= b.y - 1 && y <= b.y + b.h + 1);
     const hit = hits[hits.length - 1];
     if (!hit) return;
     selEl = hit.el;
@@ -280,17 +294,37 @@ export function initScreenDesigner(ctx) {
   const tplSel = $('#sdTemplate');
   for (const [id, t] of Object.entries(TEMPLATES)) tplSel.append(new Option(t.name, id));
   $('#sdAddPage').onclick = () => {
-    design.pages.push(makePage(tplSel.value));
+    design.pages.push(makePage(tplSel.value));showIdx=design.pages.length-1;showSince=performance.now();
     curPage = design.pages.length - 1; selEl = null; save(); renderAll(); renderEvents();
   };
+  function append(src){
+    const p=structuredClone(src);p.id=newId();p.elements.forEach(e=>e.id=newId());
+    design.pages.push(p);curPage=showIdx=design.pages.length-1;showSince=performance.now();selEl=null;lastHex='';save();renderAll();renderEvents();
+  }
+  $('#sdClone').onclick=()=>append(page());
+  function remap(fn){
+    for(const ev of [...Object.values(design.events),design.idle])if(ev && ev.page>=0) ev.page=fn(ev.page);
+    override=null;shownIdx=-1;showIdx=0;
+  }
   $('#sdDelPage').onclick = () => {
     if (design.pages.length <= 1) return toast('Должна остаться хотя бы одна страница', true);
+    if(!design.pages.some((p,i)=>i!==curPage && !(p.onlyLayer>=0)))return toast('Сначала назначьте ещё одну общую страницу',true);
+    remap(i=>i===curPage?-1:i>curPage?i-1:i);
     design.pages.splice(curPage, 1); curPage = Math.max(0, curPage - 1); selEl = null; save(); renderAll(); renderEvents();
   };
   $('#sdUpPage').onclick = () => {
     if (curPage === 0) return;
+    remap(i=>i===curPage?i-1:i===curPage-1?i+1:i);
     const [p] = design.pages.splice(curPage, 1);
-    design.pages.splice(--curPage, 0, p); save(); renderPages();
+    design.pages.splice(--curPage, 0, p); save(); renderPages();renderEvents();
+  };
+  $('#sdLayer').onchange=()=>{
+    const n=+$('#sdLayer').value;
+    if(n>=0 && !design.pages.some(p=>p!==page() && !(p.onlyLayer>=0))){
+      $('#sdLayer').value=String(page().onlyLayer??-1);
+      return toast('Оставьте одну общую страницу. Для слоя можно создать копию.',true);
+    }
+    page().onlyLayer=n;save();renderPages();
   };
   $('#sdPageName').oninput = () => { page().name = $('#sdPageName').value; save(); renderPages(); };
   $('#sdPageDur').oninput = () => { page().duration = Math.max(1, +$('#sdPageDur').value || 5); save(); };
@@ -357,15 +391,16 @@ export function initScreenDesigner(ctx) {
     design.enabled = $('#sdOn').checked;
     save();
     lastHex = '';
+    ctx.onToggle?.();
     if (design.enabled) {
       if (onEnable) onEnable();
-      if (link.connected && !canImage()) toast('Прошивка клавиатуры не умеет картинки — обновите прошивку (модуль 0.3.0+)', true);
-    } else if (link.connected) link.write('DISP MODE TEXT');
+      if (link.connected && !canImage()) toast(ctx.remote?'Выбор сохранён. Для второго экрана прошейте обе половины версией 0.6.0 или новее.':'Требуется прошивка с поддержкой изображений', true);
+    } else if (link.connected && canImage()) textMode();
   };
   $('#sdContrast').value = design.contrast;
   $('#sdContrast').onchange = () => {
     design.contrast = +$('#sdContrast').value; save();
-    if (link.connected && canImage()) link.write(`DISP CONTRAST ${design.contrast}`);
+    if (link.connected && canImage() && !ctx.remote) link.write(`DISP CONTRAST ${design.contrast}`);
   };
 
   $('#sdVars').innerHTML = Object.entries(VARS).map(([k, d]) => `<code title="${d}">${k}</code>`).join(' ');
@@ -436,8 +471,12 @@ export function initScreenDesigner(ctx) {
     if (!txt) return;
     try {
       const d = JSON.parse(txt);
-      if (!Array.isArray(d.pages)) throw new Error('нет страниц');
-      Object.assign(design, d);
+      if (!Array.isArray(d.pages)||!d.pages.length||d.pages.some(p=>!p||!Array.isArray(p.elements)||p.elements.some(el=>!el||!Object.hasOwn(ELEMENT_TYPES,el.type)))) throw new Error('нет страниц');
+      const enabled=design.enabled;
+      Object.assign(design, d, {enabled,events:d.events||{},idle:d.idle||{page:-1,sec:120},night:d.night||design.night});
+      $('#sdContrast').value=design.contrast; $('#sdNightOn').checked=design.night.on;
+      $('#sdNightFrom').value=design.night.from; $('#sdNightTo').value=design.night.to; $('#sdNightC').value=design.night.contrast;
+      lastHex='';lastContrastSent=-1;override=null;shownIdx=-1;showIdx=0;
       curPage = 0; selEl = null; save(); renderAll(); renderEvents();
       toast('Дизайн загружен');
     } catch (e) { toast('Не тот файл: ' + e.message, true); }
@@ -448,12 +487,14 @@ export function initScreenDesigner(ctx) {
     const t = performance.now() / 1000;
     const v = vars();
     // Какая страница сейчас на клавиатуре: событие → заставка → ротация
-    const cur = design.pages[showIdx] || design.pages[0];
-    if (design.pages.length > 1 && performance.now() - showSince > (cur.duration || 8) * 1000) {
-      showIdx = (showIdx + 1) % design.pages.length;
-      showSince = performance.now();
+    const rotation=rotationFor(design.pages,v.layernum);
+    if(!rotation.includes(showIdx)){showIdx=rotation[0];showSince=performance.now();}
+    const cur=design.pages[showIdx];
+    if(rotation.length>1 && performance.now()-showSince>(cur.duration||8)*1000){
+      showIdx=rotation[(rotation.indexOf(showIdx)+1)%rotation.length];
+      showSince=performance.now();
     }
-    let idx = showIdx;
+    let idx=showIdx;
     if (override && performance.now() < override.until) idx = override.idx;
     else {
       override = null;
@@ -468,19 +509,33 @@ export function initScreenDesigner(ctx) {
         }
         const k = Math.min(1, (performance.now() - transStart) / 450);
         const inTrans = prevBits && k < 1 && transKind !== 'none';
-        if (inTrans || isAnimated(sp) || !(Math.floor(t * 12) % 6)) {
-          curBits = renderPage(sp, v, t).bits;
-          const bits = inTrans ? transition(prevBits, curBits, k, transKind) : curBits;
-          const hex = bitsToHex(bits);
-          if (hex !== lastHex) { lastHex = hex; link.sendStream('disp', `DISP IMG ${hex}`); }
-        }
         const wantC = isNight() ? design.night.contrast : design.contrast;
-        if (wantC !== lastContrastSent) { lastContrastSent = wantC; link.write(`DISP CONTRAST ${wantC}`); }
+        const now=performance.now();
+        if (ctx.remote ? now-lastSent>=1100 : (inTrans || isAnimated(sp) || !lastHex || now-lastSent>=480)) {
+          curBits=renderPage(sp,v,t).bits;
+          const hex=bitsToHex(!ctx.remote && inTrans ? transition(prevBits,curBits,k,transKind):curBits);
+          const changed=hex!==lastHex || (ctx.remote && wantC!==lastContrastSent);
+          if(changed || (ctx.remote && now-lastSent>=10000)) {
+            const key=ctx.remote?'peerOled':'disp';
+            if(!link.busy?.[key]){
+              link.sendStream(key,ctx.remote?'DISP PEER '+wantC+' '+hex:'DISP IMG '+hex);
+              lastHex=hex;lastSent=now;
+              if(ctx.remote)lastContrastSent=wantC;
+            }
+          }
+        }
+        if(!ctx.remote && wantC!==lastContrastSent){lastContrastSent=wantC;link.write('DISP CONTRAST '+wantC);}
       }
     }
     // Предпросмотр рисуем последним — по нему считаются области для перетаскивания
+    if(ctx.visible() && page()){
+      const target=design.enabled?(design.pages[idx]||page()):page();
+      const {canvas}=renderPage(target,v,t);
+      ctx.summary.getContext('2d').drawImage(canvas,0,0);
+    }
     if (ctx.currentTab() === 'screen' && page()) {
       const { canvas } = renderPage(page(), v, t);
+      localHits=lastHitBoxes().slice();
       const g = prev.getContext('2d');
       g.imageSmoothingEnabled = false;
       g.drawImage(canvas, 0, 0, prev.width, prev.height);
@@ -508,7 +563,9 @@ export function initScreenDesigner(ctx) {
   renderEvents();
   return {
     trigger,
-    refreshEvents: renderEvents,
+    refreshEvents: renderEvents, refreshLayers:renderPages, append, current:page,
+    enable:()=>{$('#sdOn').checked=true;$('#sdOn').onchange();},
+    stop:()=>{$('#sdOn').checked=false;$('#sdOn').onchange();},
     enabled: () => design.enabled,
     disable: () => { if (design.enabled) { design.enabled = false; $('#sdOn').checked = false; save(); } },
     resend: () => { lastHex = ''; lastContrastSent = -1; },

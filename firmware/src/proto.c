@@ -50,14 +50,17 @@
 
 LOG_MODULE_REGISTER(corne_tool, CONFIG_ZMK_LOG_LEVEL);
 
-#define CT_VERSION "0.5.2"
+#define CT_VERSION "0.6.0"
 #if CT_IS_CENTRAL && IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_BT) && IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
 #include "split_rgb.h"
+#include "oled_wire.h"
 #define CT_SPLIT_RGB 1
 #else
 #define CT_SPLIT_RGB 0
 static inline int split_rgb_ready(void) { return 0; }
 static inline int split_rgb_status(void) { return -1; }
+static inline int oled_count(void) { return 0; }
+static inline int oled_error(void) { return 0; }
 static inline int split_rgb_error(void) { return 0; }
 static inline int split_rgb_acks(void) { return 0; }
 #endif
@@ -68,7 +71,7 @@ static inline int split_rgb_acks(void) { return 0; }
 
 static const struct device *const uart = DEVICE_DT_GET(DT_NODELABEL(corne_tool_uart));
 
-RING_BUF_DECLARE(rx_rb, 2048);
+RING_BUF_DECLARE(rx_rb, 4096);
 RING_BUF_DECLARE(tx_rb, 4096);
 static struct k_spinlock tx_lock;
 static struct k_spinlock rx_lock;
@@ -116,7 +119,7 @@ static void ct_send(const char *s, size_t len) {
 }
 
 static void ct_printf(const char *fmt, ...) {
-    char buf[320];
+    char buf[384];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
@@ -433,6 +436,23 @@ static const char *cmd_disp(char *args) {
     if (!sub) {
         return "ERR DISP: no subcommand";
     }
+#if CT_SPLIT_RGB
+    if (!strcmp(sub,"PEER")) {
+        char *c=next_tok(&args);
+        if (!c) return "ERR DISP PEER";
+        if (!strcmp(c,"OFF")) { oled_send(NULL,0); return ""; }
+        char *hex=next_tok(&args);
+        static uint8_t image[OLED_SIZE];
+        if (!hex || strlen(hex)!=OLED_SIZE*2) return "ERR DISP PEER length";
+        for (size_t i=0;i<OLED_SIZE;i++) {
+            int hi=hexval(hex[2*i]),lo=hexval(hex[2*i+1]);
+            if (hi<0 || lo<0) return "ERR DISP PEER hex";
+            image[i]=(uint8_t)(hi*16+lo);
+        }
+        oled_send(image,(uint8_t)CLAMP(atoi(c),1,255));
+        return "";
+    }
+#endif
     if (!strcmp(sub, "LINE")) {
         char *n = next_tok(&args);
         if (!n) {
@@ -512,12 +532,12 @@ static void send_info(void) {
     zmk_rgb_underglow_get_state(&rgb_on);
 #endif
     ct_printf("INFO fw=%s side=%s role=%s leds=%d bat=%d usb=%d profile=%d layer=%d rgb=%d host_led=%d "
-              "display=%d img=%d split_rgb=%d peer_rgb=%d peer_led=%d tx_ack=%d tx_err=%d fx_count=%d fx=%d fx_h=%d fx_s=%d fx_b=%d fx_speed=%d layer_name=%s",
+              "display=%d img=%d split_rgb=%d peer_rgb=%d peer_led=%d tx_ack=%d tx_err=%d oled2=%d oled_ack=%d oled_err=%d fx_count=%d fx=%d fx_h=%d fx_s=%d fx_b=%d fx_speed=%d layer_name=%s",
               CT_VERSION, IS_ENABLED(CONFIG_SHIELD_CORNE_RIGHT) ? "right" : "left",
               CT_IS_CENTRAL ? "central" : "peripheral", CT_NLEDS,
               CT_BATTERY(), zmk_usb_is_powered() ? 1 : 0, profile, layer,
               (fx.mode >= 4 ? fx.enabled : rgb_on) ? 1 : 0, host_led_mode ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0,
-              CT_SPLIT_RGB, split_rgb_ready(), split_rgb_status(), split_rgb_acks(), split_rgb_error(), FX_COUNT, fx.mode, fx.hue, fx.sat, fx.bright, fx.speed, (layer_name && *layer_name) ? layer_name : "-");
+              CT_SPLIT_RGB, split_rgb_ready(), split_rgb_status(), split_rgb_acks(), split_rgb_error(), CT_SPLIT_RGB && IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY), oled_count(), oled_error(), FX_COUNT, fx.mode, fx.hue, fx.sat, fx.bright, fx.speed, (layer_name && *layer_name) ? layer_name : "-");
 }
 
 /* ------------------------------------------------------------------ */
