@@ -105,7 +105,16 @@ void split_rgb_effect(const struct fx_config *cfg, uint32_t phase) {
 }
 
 void split_rgb_send(const uint8_t *colors) {
+    /* Keep static palettes alive without retransmitting them at USB speed. */
+    static uint32_t last_push;
+    uint32_t now = k_uptime_get_32();
     k_spinlock_key_t key = k_spin_lock(&lock);
+    if (colors && active && !local_effect && now-last_push < 400 &&
+        !memcmp(latest, colors, sizeof(latest))) {
+        k_spin_unlock(&lock, key);
+        return;
+    }
+    last_push=now;
     local_effect = false;
     active = colors != NULL;
     if (active) memcpy(latest, colors, sizeof(latest));
@@ -137,8 +146,9 @@ static uint8_t found(struct bt_conn *conn, const struct bt_gatt_attr *attr,
     return BT_GATT_ITER_STOP;
 }
 
-static atomic_t tx_error, tx_acks;
-static uint8_t request_bytes[20];
+static atomic_t tx_error, tx_acks, tx_frames;
+static uint8_t request_bytes[RGB_HEADER + RGB_BYTES];
+int split_rgb_frames(void) { return (int)atomic_get(&tx_frames); }
 static struct bt_gatt_write_params request;
 int split_rgb_error(void) { return (int)atomic_get(&tx_error); }
 int split_rgb_acks(void) { return (int)atomic_get(&tx_acks); }
@@ -151,14 +161,27 @@ static void confirmed(struct bt_conn *conn, uint8_t err, struct bt_gatt_write_pa
         return;
     }
     atomic_set(&tx_error, err);
-    if (!err) atomic_inc(&tx_acks);
+    if (!err) {
+        atomic_inc(&tx_acks);
+        if (request_bytes[1] < RGB_BYTES &&
+            request_bytes[1] + params->length == RGB_HEADER + RGB_BYTES) {
+            atomic_inc(&tx_frames);
+        }
+    }
     k_sem_give(&tx_slot);
 }
 
-static void send_request(struct bt_conn *peer, const uint8_t *data, uint16_t len) {
-    if (k_sem_take(&tx_slot, K_MSEC(150))) {
+/* One outstanding GATT request across both OLED and RGB. Never overwrite
+ * the buffer on timeout. Only the completion callback releases its slot. */
+static bool send_request(struct bt_conn *peer, const uint8_t *data, uint16_t len) {
+    if (len > sizeof(request_bytes) || k_sem_take(&tx_slot, K_MSEC(650))) {
         atomic_set(&tx_error, -ETIMEDOUT);
-        return;
+        return false;
+    }
+    if (!usable(peer)) {
+        atomic_set(&tx_error, -ENOTCONN);
+        k_sem_give(&tx_slot);
+        return false;
     }
     memcpy(request_bytes, data, len);
     request = (struct bt_gatt_write_params){
@@ -169,11 +192,15 @@ static void send_request(struct bt_conn *peer, const uint8_t *data, uint16_t len
     if (err) {
         atomic_set(&tx_error, err);
         k_sem_give(&tx_slot);
+        return false;
     }
-}
-
-static void sent(struct bt_conn *conn, void *data) {
+    /* Only the sender thread takes tx_slot, so the next give is our ACK. */
+    if (k_sem_take(&tx_slot, K_MSEC(650))) {
+        atomic_set(&tx_error,-ETIMEDOUT);
+        return false;
+    }
     k_sem_give(&tx_slot);
+    return atomic_get(&tx_error)==0;
 }
 
 static void transmit(void *a, void *b, void *c) {
@@ -189,7 +216,7 @@ static void transmit(void *a, void *b, void *c) {
         }
         if (idle && !panel_pending()) continue;
         if (!peer) bt_conn_foreach(BT_CONN_TYPE_LE, find_peer, &peer);
-        if (!peer) { if (idle) k_sleep(K_MSEC(150)); continue; }
+        if (!peer) { k_sleep(K_MSEC(150)); continue; }
         if (!atomic_get(&handle)) {
             params = (struct bt_gatt_discover_params){
                 .uuid = &frame_uuid.uuid, .func = found,
@@ -212,33 +239,24 @@ static void transmit(void *a, void *b, void *c) {
         if (builtin) fx_encode(packet, &effect, effect_phase);
         else memcpy(frame, latest, sizeof(frame));
         k_spin_unlock(&lock, key);
-        if (show) poll_status(peer);
-        else atomic_set(&rx_status, -1);
+        if (!show) atomic_set(&rx_status, -1);
         packet[0] = ++seq;
         if (builtin || !show) {
             if (!show) packet[1] = RGB_STOP;
             send_request(peer, packet, builtin ? FX_PACKET : RGB_HEADER);
-            continue;
-        }
-        int room = MIN(20, (int)bt_gatt_get_mtu(peer) - 3) - RGB_HEADER;
-        if (room <= 0) continue;
-        for (int off = 0; off < RGB_BYTES;) {
-            int count = MIN(room, RGB_BYTES - off);
-            packet[1] = off;
-            memcpy(packet + RGB_HEADER, frame + off, count);
-            if (k_sem_take(&tx_slot, K_MSEC(100))) { atomic_set(&tx_error,-ETIMEDOUT); break; }
-            int err = bt_gatt_write_without_response_cb(peer, atomic_get(&handle),
-                packet, count + RGB_HEADER, false, sent, NULL);
-            atomic_set(&tx_error,err);
-            if (err) {
-                k_sem_give(&tx_slot);
-                break;
+        } else {
+            /* Snapshot one full half. Discard intermediate USB frames while
+             * waiting for ACKs. A failed transfer restarts at offset zero. */
+            const uint16_t mtu = bt_gatt_get_mtu(peer);
+            for (size_t off=0; off<RGB_BYTES;) {
+                size_t len=rgb_fragment(packet, frame, seq, off, mtu);
+                if (!len || !send_request(peer, packet, len)) break;
+                off += len - RGB_HEADER;
             }
-            off += count;
         }
-        /* On slow links a continuous host RGB stream can consume every idle slot. */
-        if (panel_pending() && !k_sem_take(&tx_slot,K_MSEC(45))) {
-            k_sem_give(&tx_slot);
+        /* Fairness even if RGB updates arrive faster than the connection. */
+        if (usable(peer)) {
+            if (show) poll_status(peer);
             panel_step(peer);
         }
     }
@@ -265,7 +283,7 @@ static void display_frame(struct k_work *work) {
     k_spinlock_key_t key = k_spin_lock(&lock);
     int64_t age = k_uptime_get() - last_frame;
     bool builtin = local_effect;
-    bool show = active && age < (builtin ? 1800 : 800);
+    bool show = active && age < (builtin ? 1800 : 2000);
     struct fx_config cfg = effect;
     uint32_t phase = effect_phase;
     if (!builtin) memcpy(frame, latest, sizeof(frame));
@@ -296,7 +314,7 @@ static void display_frame(struct k_work *work) {
         }
         int rc = led_strip_update_rgb(strip, pixels, PIXELS);
         atomic_set(&display_status, rc < 0 ? 2 : 1);
-        k_work_schedule(&display_work, K_MSEC(builtin ? (cfg.mode < 8 ? 350 : 50) : 800));
+        k_work_schedule(&display_work, K_MSEC(builtin ? (cfg.mode < 8 ? 350 : 50) : 2000));
     } else if (hosting) {
         hosting = false;
         atomic_clear(&display_status);

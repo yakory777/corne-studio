@@ -16,7 +16,7 @@ const document={
   querySelectorAll:q=>q==='[data-efs]' ? buttons : []
 };
 let calls=[],errors=[];
-const ctx={document,fxNames,hsv,state:{info:{}},demo:null,requireLink:()=>true,
+const ctx={document,fxNames,hsv,palette:null,state:{info:{}},demo:null,requireLink:()=>true,
   link:{connected:true,request:async c=>{calls.push(c);return 'OK RGB'},write:()=>{}},
   toast:m=>errors.push(m),stopStream(){},sideName:x=>x};
 runInNewContext([source.match(/^const \$\$? = .*$/gm).join('\n'),
@@ -47,6 +47,12 @@ assert.match(statusNode.textContent,/ошибка BLE 13/);
 ctx.state.info.peer_led='3';
 ctx.renderInfo();
 assert.match(statusNode.textContent,/ошибка включения питания/);
+Object.assign(ctx.state.info,{host_led:'1',peer_rgb:'0',peer_led:'-1',tx_err:'-128'});
+ctx.renderInfo();
+assert.match(statusNode.textContent,/Правая · служба RGB недоступна по BLE .*128/);
+Object.assign(ctx.state.info,{peer_rgb:'1',peer_led:'1',rgb_ack:'34',tx_err:'0'});
+ctx.renderInfo();
+assert.match(statusNode.textContent,/подтверждено кадров 34/);
 await ctx.rgbCmd('EFS 23');
 assert.equal(calls.at(-1),'RGB EFS 23');
 ctx.link.request=async()=>{throw Error('ERR RGB failed')};

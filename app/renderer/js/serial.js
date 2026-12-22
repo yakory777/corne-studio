@@ -93,13 +93,14 @@ export class Link extends EventTarget {
 
   /** Кадр подсветки: если предыдущий ещё не ушёл — пропускаем. */
   sendFrame(hex) {
-    if (!this.writer || this.frameBusy) return;
+    if (!this.writer || this.frameBusy) return false;
     this.frameBusy = true;
     const data = this.enc.encode(`LED FRAME ${hex}\n`);
     this.writing = this.writing
       .then(() => this.writer && this.writer.write(data))
       .catch(() => {})
       .finally(() => { this.frameBusy = false; });
+    return true;
   }
 
   /** Поток строк (картинки экрана): если предыдущая ещё не ушла — пропускаем. */

@@ -1,7 +1,7 @@
 {
   "name": "corne-studio",
   "productName": "Corne Studio",
-  "version": "0.8.1",
+  "version": "0.8.3",
   "description": "Настройка, прошивка и отладка клавиатуры Corne на ZMK",
   "main": "main.js",
   "license": "MIT",

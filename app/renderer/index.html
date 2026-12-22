@@ -21,7 +21,7 @@
     <button class="nav-btn" data-tab="stats"><span>▤</span>Статистика</button>
     <button class="nav-btn" data-tab="firmware"><span>⇩</span>Прошивка</button>
     <button class="nav-btn" data-tab="debug"><span>⚙</span>Дебаг</button>
-    <div class="nav-foot" id="navFoot">v0.8.1</div>
+    <div class="nav-foot" id="navFoot">v0.8.3</div>
   </aside>
 
   <main>
@@ -159,11 +159,17 @@
             <button class="btn primary" id="streamBtn">▶ Включить на клавиатуре</button>
             <span class="muted" id="streamStat"></span>
           </div>
-          <p class="hint">Компьютер отправляет до 25 кадров в секунду. Для работы по Bluetooth обновите прошивку обеих половин.
+          <div class="row wrap"><button class="btn" id="testSplit">Проверить обе половины</button></div>
+          <div class="hint" id="testResult" role="status"></div>
+          <p class="hint">По USB уходит до 25 кадров в секунду. Частота на второй половине зависит от связи BLE.
             Реактивные эффекты используют нажатия с обеих половин. Без приложения клавиатура вернётся к встроенной подсветке.</p>
         </div>
         <div class="card">
-          <h2>Предпросмотр</h2>
+          <div class="row wrap"><h2 style="margin:0">Предпросмотр</h2><span class="grow"></span>
+            <label class="check" title="При правке сразу запустить свой режим на клавиатуре"><input type="checkbox" id="livePaint" checked>Сразу на клавиатуру</label>
+            <button class="btn" id="pushPaint">Применить</button>
+          </div>
+          <div id="paintStatus" class="hint" role="status"></div>
           <div id="lightKb" class="kb-wrap"></div>
           <div class="row wrap"><label class="check"><input id="paintOn" type="checkbox">Цвет по клавишам</label>
           <select id="paintScope"></select><span id="paintCount" class="tag"></span></div>
@@ -189,12 +195,22 @@
         </div>
         <div id="fxGallery"></div>
         <p id="fxHint" class="hint">Для новых эффектов обновите обе половины.</p>
-        <div class="params">
-          <label>Оттенок <input type="range" id="hsbH" min="0" max="359" value="0" /></label>
-          <label>Насыщенность <input type="range" id="hsbS" min="0" max="100" value="100" /></label>
-          <label>Яркость <input type="range" id="hsbB" min="0" max="100" value="30" /></label>
-          <span class="swatch" id="hsbSwatch"></span>
+        <div class="zmk-picker">
+          <div>
+            <div id="zmkWheel" role="group" aria-label="Палитра оттенков и насыщенности" tabindex="0" title="Выберите цвет мышью или стрелками"><i></i></div>
+            <div id="zmkPresets"></div>
+          </div>
+          <div>
+            <div class="row wrap">
+              <input id="zmkPicker" aria-label="Свой цвет" type="color" value="#ff0000">
+              <input id="zmkHex" class="mono" aria-label="Цвет HEX" maxlength="7" spellcheck="false" value="#FF0000">
+              <span class="tag" id="zmkValues"></span>
+            </div>
+            <label class="row">Яркость <input class="grow" type="range" id="hsbB" min="0" max="100" value="30"><output id="zmkLevel">30%</output></label>
+            <div class="row wrap"><button class="btn" id="zmkSolid">Залить одним цветом</button><span id="zmkState" class="muted" role="status"></span></div>
+          </div>
         </div>
+        <p class="hint">Палитра задаёт базовый цвет. Многоцветные эффекты добавляют свои оттенки. Для точной заливки выберите «Залить одним цветом». Яркость задаётся отдельно.</p>
       </div>
     </section>
 

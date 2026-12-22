@@ -79,6 +79,10 @@ static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
             k_work_cancel_delayable(&fx_work);
             split_rgb_send(NULL);
             err=rgb_invoke(RGB_EFS_CMD,value);
+            /* Extended effects keep their own HSV. Restore that exact color
+             * when returning to the native ZMK renderer on both halves. */
+            if (err>=0) err=rgb_invoke(RGB_COLOR_HSB_CMD,
+                RGB_COLOR_HSB_VAL(fx.hue,fx.sat,fx.bright));
             if (err>=0) err=rgb_invoke(RGB_ON_CMD,0);
         }
     } else {
@@ -97,7 +101,15 @@ static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
         case RGB_COLOR_HSB_CMD: if (h>=0) { fx.hue=h; fx.sat=s; fx.bright=b; } break;
         default: return -EINVAL;
         }
-        if (!extended) err=rgb_invoke(op,value);
+        if (!extended) {
+            /* The ZMK step sizes can differ from the editor and csrgb keys. */
+            if (op==RGB_HUI_CMD || op==RGB_HUD_CMD || op==RGB_BRI_CMD ||
+                op==RGB_BRD_CMD || op==RGB_SAI_CMD || op==RGB_SAD_CMD) {
+                err=rgb_invoke(RGB_COLOR_HSB_CMD, RGB_COLOR_HSB_VAL(fx.hue,fx.sat,fx.bright));
+            } else {
+                err=rgb_invoke(op,value);
+            }
+        }
     }
     fx_resume();
 #if IS_ENABLED(CONFIG_SETTINGS)

@@ -253,3 +253,17 @@ svg.kb { width: 100%; height: auto; display: block; user-select: none; }
 #layerLab .row,.sd-grid .row,#kmEditor {flex-wrap:wrap;}
 .sd-grid select,.sd-grid input {max-width:100%;min-width:0;}
 @media (max-width:1200px) { #tab-lighting>.grid2 {grid-template-columns:1fr;} .sd-grid{grid-template-columns:1fr;} }
+
+/* ZMK palette */
+.zmk-picker { display:grid; grid-template-columns:minmax(320px,1.65fr) minmax(270px,1fr); align-items:center; gap:24px; padding:16px; background:var(--bg); border-radius:12px; }
+#zmkWheel { position:relative; height:106px; border-radius:8px; cursor:crosshair; touch-action:none; background:linear-gradient(transparent,#fff),linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00); }
+#zmkWheel i { position:absolute; width:15px; height:15px; border-radius:50%; transform:translate(-50%,-50%); border:2px solid white; box-shadow:0 0 0 2px #111b; pointer-events:none; }
+#zmkPresets { display:grid; grid-template-columns:repeat(15,1fr); gap:5px; margin-top:14px; }
+#zmkPresets button { cursor:pointer; padding:0; border:none; height:23px; border-radius:5px; }
+#zmkPresets button[aria-pressed=true], #zmkPresets button:hover, #zmkWheel:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
+#zmkHex { width:95px; text-transform:uppercase; }
+#zmkLevel { min-width:38px; text-align:right; }
+#paintStatus { margin:8px 0; }
+#paintStatus[data-active=true] { color:var(--accent2); }
+@media(max-width:1050px){ .zmk-picker { grid-template-columns:1fr; gap:14px; } }
+#paintStatus[data-warn=true] { color:var(--warn); }

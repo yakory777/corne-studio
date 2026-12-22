@@ -39,6 +39,19 @@ static inline bool fx_decode(const uint8_t *p, size_t n, struct fx_config *f, ui
 void split_rgb_effect(const struct fx_config *cfg, uint32_t phase);
 int split_rgb_error(void);
 int split_rgb_acks(void);
+int split_rgb_frames(void);
+
+/* A write request has three ATT bytes and our sequence/offset prefix. */
+static inline size_t rgb_fragment(uint8_t *packet, const uint8_t *frame, uint8_t seq,
+                                  size_t off, uint16_t mtu) {
+    if (mtu < 23 || off >= RGB_BYTES) return 0;
+    size_t room = mtu - 3 - RGB_HEADER;
+    size_t count = RGB_BYTES-off < room ? RGB_BYTES-off : room;
+    packet[0] = seq;
+    packet[1] = (uint8_t)off;
+    memcpy(packet+RGB_HEADER, frame+off, count);
+    return count+RGB_HEADER;
+}
 
 /* Every fragment contains a frame number and a byte offset. No partial display. */
 struct rgb_assembly {

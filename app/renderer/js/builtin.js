@@ -51,7 +51,8 @@ export function sample(mode,right,i,phase,hue=0,sat=100,bright=100) {
 }
 
 export function buildGallery(root, select) {
-  let index=0;
+  let index=0,hsb=[0,100,30];
+  const previews=[];
   for (const [title,...items] of groups) {
     const row=document.createElement('div');
     row.className='fx-row';
@@ -68,10 +69,11 @@ export function buildGallery(root, select) {
       const draw=(phase)=>{
         const colors=Array.from({length:14},(_,j)=>{
           const i=[24,23,18,17,10,9,6][Math.min(j,13-j)];
-          return 'rgb('+sample(id,j>=7,i,phase,215).join(',')+')';
+          return 'rgb('+sample(id,j>=7,i,phase,...hsb).join(',')+')';
         });
         strip.style.background='linear-gradient(90deg,'+colors.join(',')+')';
       };
+      previews.push(draw);
       draw(93);
       let timer;
       button.onmouseenter=button.onfocus=()=>{
@@ -85,4 +87,5 @@ export function buildGallery(root, select) {
     }
     root.append(row);
   }
+  return (h,s,b)=>{hsb=[h,s,b];for(const draw of previews)draw(93);};
 }

@@ -25,6 +25,28 @@ int main(void) {
     assert(!fx_decode(cmd,FX_PACKET,&dst,&phase));
     struct rgb_assembly a = {0};
     uint8_t packet[RGB_BYTES + 2] = {0};
+    uint8_t frame[RGB_BYTES];
+    for(int i=0;i<RGB_BYTES;i++) frame[i]=(uint8_t)(255-i);
+    assert(!rgb_fragment(packet,frame,1,0,22));
+    assert(!rgb_fragment(packet,frame,1,RGB_BYTES,23));
+    for (int mtu=23; mtu<=247; mtu++) {
+        int packets=0;
+        for (size_t off=0; off<RGB_BYTES;) {
+            size_t len=rgb_fragment(packet,frame,231,off,mtu);
+            assert(len>RGB_HEADER && len+3<=(size_t)mtu);
+            off+=len-RGB_HEADER;
+            assert(rgb_accept(&a,packet,len)==(off==RGB_BYTES?RGB_COMPLETE:RGB_MORE));
+            packets++;
+        }
+        assert(!memcmp(a.bytes,frame,RGB_BYTES));
+        if(mtu==23) assert(packets==5);
+        if(mtu>=86) assert(packets==1);
+    }
+    /* A new frame must recover even if the previous one was abandoned mid-stream. */
+    assert(rgb_accept(&a,packet,rgb_fragment(packet,frame,255,0,23))==RGB_MORE);
+    assert(rgb_accept(&a,packet,rgb_fragment(packet,frame,255,36,23))==RGB_INVALID);
+    assert(rgb_accept(&a,packet,rgb_fragment(packet,frame,0,0,86))==RGB_COMPLETE);
+    assert(!memcmp(a.bytes,frame,RGB_BYTES));
     for (int room = 1; room <= RGB_BYTES; room++) {
         packet[0] = room;
         for (int off = 0; off < RGB_BYTES; off += room) {

@@ -1,8 +1,9 @@
+import { initPalette } from './zmk-palette.js';
 import { buildGallery, names as fxNames, sample as fxSample } from './builtin.js';
 import { encodeFrame } from './split-rgb.js';
 import { Link, parseInfo } from './serial.js';
 import { renderKeyboard, buildLeds, DEFAULT_LED_MAP, LEDS_PER_HALF, KEYS } from './layout.js';
-import { EFFECTS, DEFAULT_PARAMS, makeRenderer, rgbToHex, hsv } from './effects.js';
+import { EFFECTS, DEFAULT_PARAMS, makeRenderer, rgbToHex } from './effects.js';
 import { parseKeymap, serializeKeymap, keyLabel } from './keymap.js';
 import { initBuild } from './build.js';
 import { initStats } from './stats.js';
@@ -19,7 +20,7 @@ import { initDuo } from './duo.js';
 
 import { initLayers, cleanName } from './layer-lab.js';
 import { initPaint, tinted } from './paint.js';
-let paint, layerLab, designer = null;
+let palette, paint, layerLab, designer = null;
 let lastKeyTime = performance.now();
 let sysCache = { cpu: 0, ram: 0 };
 
@@ -188,6 +189,7 @@ const TITLES = { overview: 'Обзор', layers: 'Слои', lighting: 'Подс
 let currentTab = 'overview';
 
 function showTab(name) {
+  if(name!=='lighting')endSplitTest();
   currentTab = name;
   if (name === 'stats' && stats) setTimeout(() => stats.render(), 0);
   if (trainer) (name === 'trainer' ? trainer.onTab() : trainer.stop());
@@ -297,13 +299,22 @@ function renderInfo() {
         : ' · подтверждений ' + i.tx_ack;
     }
   }
+  if (checking && i.split_rgb==='1' && i.fw!=='demo') {
+    const other=i.side==='right'?'Левая':'Правая';
+    if (i.peer_rgb==='0') {
+      $('#splitStatus').textContent=other+' · служба RGB недоступна по BLE'+(+i.tx_err?' ('+i.tx_err+')':'');
+    } else if (i.host_led==='1') {
+      if (+i.tx_err) $('#splitStatus').textContent+=' · ошибка BLE '+i.tx_err;
+      else if(i.rgb_ack!==undefined) $('#splitStatus').textContent+=' · подтверждено кадров '+i.rgb_ack;
+    }
+  }
   const count = firmwareEffectCount(i);
-  $('#fxStatus').textContent = i.fx === undefined ? (i.fw ? '4 режима' : '24 режима') :
+  $('#fxStatus').textContent = i.host_led==='1'?'Управляет ПК':i.fx === undefined ? (i.fw ? '4 режима' : '24 режима') :
     (i.rgb === '0' ? 'Выключено · ' : '') + fxNames[+i.fx] + ' · ' + (+i.fx+1) + '/' + count;
   $('#fxHint').textContent = !i.fw ? 'Подключите клавиатуру или запустите демо.' :
     count < 24 ? 'Прошивка ' + i.fw + ' · доступно режимов: ' + count + '. Для всех 24 обновите обе половины.' :
     'Lower + X переключает режим. Выбор сохраняется на клавиатуре. Скорость влияет на анимации.';
-  if (checking && +i.fx >= 4 && i.peer_led !== undefined) {
+  if (checking && i.peer_led !== undefined) {
     $('#fxHint').textContent = $('#splitStatus').textContent;
   }
   $$('[data-efs]').forEach(btn => {
@@ -311,10 +322,7 @@ function renderInfo() {
     btn.title = +btn.dataset.efs >= count && i.fw ? 'Требуется прошивка с поддержкой 24 режимов' : '';
     btn.setAttribute('aria-pressed',String(btn.dataset.efs === i.fx));
   });
-  if (i.fx_h !== undefined && !document.activeElement?.matches('#hsbH,#hsbS,#hsbB')) {
-    $('#hsbH').value=i.fx_h; $('#hsbS').value=i.fx_s; $('#hsbB').value=i.fx_b;
-    hsbSwatch();
-  }
+  palette?.sync(i);
   const fmt = {
     role: i.side ? `${sideName(i.side)}${i.role === 'central' ? ' (главная)' : ''}`.replace(/^./, (c) => c.toUpperCase()) : '—',
     fw: i.fw ? `corne-tool ${i.fw}` : '—',
@@ -356,6 +364,7 @@ link.addEventListener('close', () => {
   lastAuto = null;
   stopStream(false);
   stopWalk();
+  palette?.cancel();
   state.info = {};
   state.pressed.clear();
   renderInfo();
@@ -640,6 +649,7 @@ function readParams() {
     if (m) { m.params = { ...light.params }; saveSettings({ customModes: settings.customModes }); }
   }
   rebuildRenderer();
+  liveEdit();
 }
 
 /* ---- Компоновщик подсветки: свой режим + наложения (подсказки, тренажёр, Claude, уведомления) ---- */
@@ -653,16 +663,44 @@ function setOverlay(id, fn, { ms = 0, prio = 1 } = {}) {
 }
 function clearOverlay(id) { overlays.delete(id); }
 
+let testTimer=null, testStartAck;
+function endSplitTest(report=false){
+  if(testTimer===null)return;
+  clearTimeout(testTimer);
+  testTimer=null;
+  clearOverlay('testSplit');
+  $('#testSplit').textContent='Проверить обе половины';
+  const i=state.info;
+  const count=Number(i.rgb_ack)-testStartAck;
+  $('#testResult').textContent=!report?'':i.peer_rgb==='0'?'Служба RGB второй половины недоступна.':
+    i.rgb_ack===undefined?'Для счётчика принятых кадров нужна прошивка 0.6.1.':
+    count>0?'Вторая половина приняла кадров за тест — '+count+'. Проверьте цвета визуально.':
+    'Нет подтверждения полного кадра. Проверьте INFO в «Дебаге».';
+}
+function testSplit(){
+  if(testTimer!==null){endSplitTest();return;}
+  if(!requireLink())return;
+  if(state.info.split_rgb!=='1')return toast('Для проверки нужна прошивка с поддержкой обеих половин',true);
+  stopWalk();
+  palette?.cancel();
+  testStartAck=Number(state.info.rgb_ack)||0;
+  setOverlay('testSplit',led=>led.half==='L'?[36,0,0]:[0,0,36],{prio:100});
+  $('#testSplit').textContent='Остановить проверку';
+  $('#testResult').textContent='6 секунд · слева красный, справа синий. Затем вернётся прежний режим.';
+  testTimer=setTimeout(()=>endSplitTest(true),6000);
+}
+
 function computeFrame(forDevice = false) {
   const t = performance.now() / 1000;
-  const ctx = { presses: state.presses, pressed: state.pressed, layer: state.layer, audio };
+  const layer=currentTab==='lighting' ? (paint?.scope()??state.layer) : state.layer;
+  const ctx = { presses: state.presses, pressed: state.pressed, layer, audio };
   const now = performance.now();
   for (const [id, o] of overlays) if (o.until && now > o.until) overlays.delete(id);
   const list = [...overlays.values()].sort((a, b) => a.prio - b.prio);
   const baseOn = !forDevice || streaming;
   return leds.map((l) => {
     let c = baseOn ? renderFn(l, t, ctx) : [0, 0, 0];
-    if(baseOn) c=tinted(l,t,c,light.params,forDevice?state.layer:paint?.scope()??state.layer,state.pressed);
+    if(baseOn) c=tinted(l,t,c,light.params,layer,state.pressed);
     for (const o of list) {
       const v = o.fn(l, t, c);
       if (v) c = v;
@@ -691,42 +729,74 @@ function previewLoop() {
 
 // Один таймер на всё: включает ручной режим, когда есть что показывать, и отдаёт подсветку прошивке, когда нечего
 setInterval(async () => {
-  const want = link.connected && (streaming || overlays.size > 0) && currentTab !== 'debug' && !walkTimer;
+  const want = link.connected && !!state.info.fw && (streaming || (overlays.size > 0 && currentTab !== 'debug')) && !walkTimer;
   if (!want) {
     if (hostMode) {
       hostMode = false;
-      if (link.connected && currentTab !== 'debug') link.write('LED FW');
+      if (link.connected) link.write('LED FW');
     }
     return;
   }
   if (!hostMode) {
     if (hostPending) return;
     hostPending = true;
-    try { await link.request('LED HOST'); hostMode = true; streamT0 = performance.now(); frames = 0; } catch { /* нет ответа */ }
+    try {
+      await link.request('LED HOST');
+      hostMode=true;streamT0=performance.now();frames=0;
+      if(link.connected)link.write('INFO');
+    } catch(e) {
+      if(streaming||testTimer!==null){stopStream();toast('Не удалось включить подсветку с ПК. '+e.message,true);}
+    }
     hostPending = false;
     return;
   }
   const colors = computeFrame(true);
   const cal = (tools && tools.calib) || { r: 1, g: 1, b: 1 };
-  link.sendFrame(encodeFrame(leds, colors, MH(), cal, state.info.split_rgb === '1'));
+  if(!link.sendFrame(encodeFrame(leds, colors, MH(), cal, state.info.split_rgb === '1')))return;
   frames++;
-  if (streaming && frames % 30 === 0) $('#streamStat').textContent = `${Math.round(frames / ((performance.now() - streamT0) / 1000))} кадр/с`;
+  if (streaming && frames % 30 === 0) $('#streamStat').textContent = `${Math.round(frames / ((performance.now() - streamT0) / 1000))} кадр/с по USB`;
 }, 40);
 
+function previewStatus(){
+  const el=$('#paintStatus');
+  const i=state.info;
+  const missing=i.split_rgb==='1' && i.peer_rgb==='0';
+  if(testTimer!==null){el.textContent='Проверяю передачу 54 цветов…';return;}
+  el.dataset.active=String(streaming && hostMode && !missing && !+i.tx_err);
+  el.dataset.warn=String(streaming && (missing || !!+i.tx_err || i.peer_led==='0'));
+  el.textContent=!link.connected?'Только макет · подключите главную половину по USB':
+    !streaming?'Только макет · нажмите «Применить» или измените цвет':
+    !hostMode?'Подключаю подсветку…':state.info.split_rgb!=='1'?'Прошивка принимает кадры только для главной платы':
+    missing?(i.side==='right'?'Левая':'Правая')+' · служба RGB недоступна. Жду восстановления связи.':
+    i.peer_led==='0'?'Вторая половина не собрала полный кадр. Проверьте связь и прошивку.':
+    +i.tx_err?'Ошибка передачи по BLE '+i.tx_err+' · повторяю отправку':
+    (demo?'Демо':'Поток с ПК')+' · '+(currentTab==='lighting'?$('#paintScope').selectedOptions[0]?.textContent:'Активный слой');
+}
+function liveEdit(){
+  if(testTimer!==null)endSplitTest();
+  if($('#livePaint').checked && link.connected && !streaming && currentTab==='lighting')startStream();
+  previewStatus();
+}
 async function startStream() {
   if (!requireLink()) return;
+  endSplitTest();
+  palette?.cancel();
+  stopWalk();
   streaming = true;
+  previewStatus();
   $('#streamBtn').textContent = '■ Остановить';
   $('#streamBtn').classList.remove('primary');
 }
 
 function stopStream(sendFw = true) {
+  endSplitTest();
+  if (!sendFw) hostMode = false;
   if (!streaming) return;
   streaming = false;
+  previewStatus();
   $('#streamBtn').textContent = '▶ Включить на клавиатуре';
   $('#streamBtn').classList.add('primary');
   $('#streamStat').textContent = '';
-  if (!sendFw) hostMode = false; // команда дебага сама управляет подсветкой
 }
 
 /** Короткая вспышка цветом — для уведомлений */
@@ -786,10 +856,6 @@ async function rgbCmd(c) {
   }
 }
 
-function hsbSwatch() {
-  const [r, g, b] = hsv(+$('#hsbH').value, $('#hsbS').value / 100, Math.max(0.25, $('#hsbB').value / 100));
-  $('#hsbSwatch').style.background = `rgb(${r | 0},${g | 0},${b | 0})`;
-}
 
 /* ================= экран ================= */
 
@@ -1355,6 +1421,7 @@ async function init() {
       if(m){m.params=structuredClone(light.params);saveSettings({customModes:settings.customModes});}
     }
     saveSettings({light});
+    liveEdit();
   }});
   fillEffectSelect();
   syncParamsUI();
@@ -1366,20 +1433,29 @@ async function init() {
       light.params = structuredClone({ ...DEFAULT_PARAMS, ...m.params });
     }
     syncParamsUI();
+    liveEdit();
   };
+  $('#livePaint').checked=settings.livePaint!==false;
+  $('#livePaint').onchange=e=>{
+    saveSettings({livePaint:e.target.checked});
+    if(e.target.checked)liveEdit();else stopStream();
+  };
+  $('#pushPaint').onclick=startStream;
+  $('#testSplit').onclick=testSplit;
+  $('#paintScope').addEventListener('change',liveEdit);
+  setInterval(()=>{if(currentTab==='lighting')previewStatus();},500);
   ['#pColor1', '#pColor2', '#pSpeed', '#pSize', '#pBright'].forEach((s) => $(s).addEventListener('input', readParams));
   $('#pCode').addEventListener('change', readParams);
   $('#effSave').onclick = saveMode;
   $('#effDelete').onclick = deleteMode;
   $('#streamBtn').onclick = () => (streaming ? stopStream() : startStream());
-  $$('[data-rgb]').forEach((b) => (b.onclick = () => rgbCmd(b.dataset.rgb)));
-  buildGallery($('#fxGallery'), rgbCmd);
+  const selectBuiltin=c=>{palette?.cancel();return rgbCmd(c);};
+  for (const button of document.querySelectorAll('[data-rgb]')) {
+    button.onclick = () => selectBuiltin(button.dataset.rgb);
+  }
+  const drawGallery=buildGallery($('#fxGallery'),selectBuiltin);
+  palette=initPalette({$,send:rgbCmd,ready:()=>link.connected && !!state.info.fw,drawGallery});
   renderInfo();
-  ['#hsbH', '#hsbS', '#hsbB'].forEach((s) => {
-    $(s).addEventListener('input', hsbSwatch);
-    $(s).addEventListener('change', () => rgbCmd(`HSB ${$('#hsbH').value} ${$('#hsbS').value} ${$('#hsbB').value}`));
-  });
-  hsbSwatch();
   requestAnimationFrame(previewLoop);
 
   // Экран
