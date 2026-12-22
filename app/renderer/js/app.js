@@ -1,3 +1,4 @@
+import { readSlots, captureBank, writeBank, bankErrors } from './bank.js';
 import { initPalette } from './zmk-palette.js';
 import { buildGallery, names as fxNames, sample as fxSample } from './builtin.js';
 import { encodeFrame } from './split-rgb.js';
@@ -289,7 +290,8 @@ function renderInfo() {
       '1':'кадр передан драйверу светодиодов',
       '2':'ошибка записи светодиодов',
       '3':'ошибка включения питания',
-      '4':'драйвер светодиодов недоступен'
+      '4':'драйвер светодиодов недоступен',
+      '5':'слоты на платах различаются · повторите запись'
     };
     $('#splitStatus').textContent = (i.side === 'right' ? 'Левая' : 'Правая') + ' · ' +
       (status[i.peer_led] || 'нет данных');
@@ -310,7 +312,9 @@ function renderInfo() {
   }
   const count = firmwareEffectCount(i);
   $('#fxStatus').textContent = i.host_led==='1'?'Управляет ПК':i.fx === undefined ? (i.fw ? '4 режима' : '24 режима') :
-    (i.rgb === '0' ? 'Выключено · ' : '') + fxNames[+i.fx] + ' · ' + (+i.fx+1) + '/' + count;
+    (i.rgb === '0' ? 'Выключено · ' : '') + (+i.fx>=24
+      ? (+i.slot>=0?'Память · слот '+(+i.slot+1):'Нет профиля для активного слоя')
+      : fxNames[+i.fx] + ' · ' + (+i.fx+1) + '/' + count);
   $('#fxHint').textContent = !i.fw ? 'Подключите клавиатуру или запустите демо.' :
     count < 24 ? 'Прошивка ' + i.fw + ' · доступно режимов: ' + count + '. Для всех 24 обновите обе половины.' :
     'Lower + X переключает режим. Выбор сохраняется на клавиатуре. Скорость влияет на анимации.';
@@ -367,6 +371,8 @@ link.addEventListener('close', () => {
   palette?.cancel();
   state.info = {};
   state.pressed.clear();
+  $('#bankStatus').textContent='';
+  refreshBank();
   renderInfo();
   setConnected(false);
 });
@@ -377,6 +383,7 @@ link.addEventListener('line', (e) => {
   else if (line.startsWith('LAYER ')) onLayer(line);
   else if (line.startsWith('INFO')) {
     state.info = parseInfo(line);
+    refreshBank();
     if (stats) stats.onInfo(state.info);
     updateTray();
     if (state.info.layer !== undefined && +state.info.layer >= 0) setActiveLayer(+state.info.layer);
@@ -653,7 +660,8 @@ function readParams() {
 }
 
 /* ---- Компоновщик подсветки: свой режим + наложения (подсказки, тренажёр, Claude, уведомления) ---- */
-const overlays = new Map(); // id → { fn(led, t, base) → [r,g,b] | null, until, prio }
+const overlays = new Map();
+let bankBusy=false;
 let hostMode = false;
 let hostPending = false;
 let streamT0 = 0;
@@ -688,6 +696,66 @@ function testSplit(){
   $('#testSplit').textContent='Остановить проверку';
   $('#testResult').textContent='6 секунд · слева красный, справа синий. Затем вернётся прежний режим.';
   testTimer=setTimeout(()=>endSplitTest(true),6000);
+}
+
+function refreshBank() {
+  const slots=readSlots(state.info);
+  const slot=$('#bankSlot');
+  const label=v=>v<0?'пусто':v===255?'все слои':'слой '+v;
+  if(slot.options)Array.from(slot.options).forEach((opt,i)=>{
+    opt.textContent='Слот '+(i+1)+(slots?' · '+label(slots[i]):'');
+  });
+  const ready=link.connected && !!slots && !demo;
+  $('#bankSave').disabled=!ready || bankBusy;
+  $('#bankPlay').disabled=!ready || bankBusy || slots[+slot.value]<0;
+  slot.disabled=$('#bankMode').disabled=bankBusy;
+  const scope=$('#paintScope').value;
+  $('#bankHint').textContent=demo?'Запись доступна только на настоящей клавиатуре.':
+    !link.connected?'Для записи подключите главную половину по USB.':
+    !slots?'Для автономных режимов обновите обе платы до версии 0.7.0 или новее.':
+    'Запись · '+label(scope==='all'?255:Number(scope))+
+    '. Цикл из 8 кадров с плавными переходами. Звук и реакции на нажатия сохраняются как снимок. '+
+    'Слой перекрывает общий слот. Без общего слота остальные слои погаснут.';
+}
+
+async function runBank(save) {
+  if(bankBusy || !requireLink())return;
+  const slots=readSlots(state.info), slot=Number($('#bankSlot').value);
+  if(!slots || demo)return;
+  const status=msg=>{$('#bankStatus').textContent=msg;};
+  let profile;
+  try {
+    if(save) {
+      profile=captureBank({id:effectOf(light.id),params:light.params,leds,main:MH(),
+        cal:tools?.calib||{r:1,g:1,b:1},scope:$('#paintScope').value,mode:$('#bankMode').value,
+        context:{pressed:state.pressed,presses:state.presses,layer:state.layer,audio},now:performance.now()/1000});
+      const other=slots.indexOf(profile.layer);
+      if(profile.layer!==255 && other>=0 && other!==slot)return status('Этот слой уже в слоте '+(other+1)+'. Выберите его для замены.');
+      const dark=profile.frames.every(frame=>/^0+$/.test(frame));
+      if((dark || slots[slot]>=0) && !window.confirm((dark?'Все светодиоды будут выключены. ':'')+
+          (slots[slot]>=0?'Заменить содержимое слота ':'Записать в слот ')+(slot+1)+' на обеих платах?'))return;
+    }
+    bankBusy=true;
+    refreshBank();
+    stopWalk();
+    palette?.cancel();
+    stopStream(false);
+    status('Останавливаю поток с ПК…');
+    await link.request('LED FW');
+    if(save)await writeBank(link,slot,profile,status);
+    else await link.request('BANK PLAY '+slot);
+    const layer=save?profile.layer:slots[slot];
+    status((save?'Обе платы подтвердили запись · '+(profile.frames.length===1?'снимок':'цикл'):'Включена память')+
+      ' · слот '+(slot+1)+(layer===255?'.':' включится на слое '+layer+'.'));
+  } catch(e) {
+    status(bankErrors[e.message] || (e.message.startsWith('Нет ответа')?'Нет подтверждения записи. Проверьте подключение и повторите.':e.message));
+  } finally {
+    if(bankBusy) {
+      bankBusy=false;
+      refreshBank();
+      if(link.connected)link.write('INFO');
+    }
+  }
 }
 
 function computeFrame(forDevice = false) {
@@ -729,7 +797,7 @@ function previewLoop() {
 
 // Один таймер на всё: включает ручной режим, когда есть что показывать, и отдаёт подсветку прошивке, когда нечего
 setInterval(async () => {
-  const want = link.connected && !!state.info.fw && (streaming || (overlays.size > 0 && currentTab !== 'debug')) && !walkTimer;
+  const want = !bankBusy && link.connected && !!state.info.fw && (streaming || (overlays.size > 0 && currentTab !== 'debug')) && !walkTimer;
   if (!want) {
     if (hostMode) {
       hostMode = false;
@@ -765,7 +833,9 @@ function previewStatus(){
   el.dataset.active=String(streaming && hostMode && !missing && !+i.tx_err);
   el.dataset.warn=String(streaming && (missing || !!+i.tx_err || i.peer_led==='0'));
   el.textContent=!link.connected?'Только макет · подключите главную половину по USB':
-    !streaming?'Только макет · нажмите «Применить» или измените цвет':
+    bankBusy?'Идёт запись профиля…':
+    !streaming && +i.fx>=24?'Макет · на клавиатуре '+$('#fxStatus').textContent:
+    !streaming?'Только макет · «Применить с ПК» запускает временный поток':
     !hostMode?'Подключаю подсветку…':state.info.split_rgb!=='1'?'Прошивка принимает кадры только для главной платы':
     missing?(i.side==='right'?'Левая':'Правая')+' · служба RGB недоступна. Жду восстановления связи.':
     i.peer_led==='0'?'Вторая половина не собрала полный кадр. Проверьте связь и прошивку.':
@@ -778,6 +848,7 @@ function liveEdit(){
   previewStatus();
 }
 async function startStream() {
+  if(bankBusy)return;
   if (!requireLink()) return;
   endSplitTest();
   palette?.cancel();
@@ -831,6 +902,7 @@ async function deleteMode() {
 }
 
 async function rgbCmd(c) {
+  if(typeof bankBusy!=='undefined' && bankBusy)return null;
   if (!requireLink()) return null;
   const info = state.info;
   if (!info.fw) {
@@ -1441,6 +1513,11 @@ async function init() {
     if(e.target.checked)liveEdit();else stopStream();
   };
   $('#pushPaint').onclick=startStream;
+  $('#bankSave').onclick=()=>runBank(true);
+  $('#bankPlay').onclick=()=>runBank(false);
+  $('#bankSlot').onchange=()=>{$('#bankStatus').textContent='';refreshBank();};
+  $('#paintScope').addEventListener('change',refreshBank);
+  refreshBank();
   $('#testSplit').onclick=testSplit;
   $('#paintScope').addEventListener('change',liveEdit);
   setInterval(()=>{if(currentTab==='lighting')previewStatus();},500);

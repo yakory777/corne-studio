@@ -4,12 +4,46 @@
 #include <drivers/behavior.h>
 static struct fx_config fx = {0, 0, 100, 30, 3, 1, 1};
 static uint32_t fx_phase;
+#if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
+#include "bank.h"
+#define FX_TOTAL (FX_COUNT+BANK_SLOTS)
+static int bank_current(void) {
+    return fx.mode>=FX_COUNT ? bank_pick(bank_slots,fx.mode-FX_COUNT,zmk_keymap_highest_layer_active()) : -1;
+}
+static void bank_tick(void) {
+    int index=bank_current();
+    if (index<0) {
+        memset(px,0,sizeof(px));
+        static const uint8_t blank[RGB_BYTES];
+        split_rgb_send(blank);
+    } else {
+        const struct bank_record *r=&bank_slots[index];
+        uint32_t now=k_uptime_get_32();
+        uint8_t colors[RGB_BYTES];
+        bank_render(r,now,colors);
+        for (int i=0;i<CT_NLEDS;i++)
+            px[i]=(struct led_rgb){.r=colors[3*i],.g=colors[3*i+1],.b=colors[3*i+2]};
+        struct fx_config cfg={.mode=FX_COUNT+index,.hue=bank_get(r->peer)};
+        split_rgb_effect(&cfg,now);
+    }
+    led_flush();
+}
+#else
+#define FX_TOTAL FX_COUNT
+#endif
 static void fx_tick(struct k_work *w);
 static K_WORK_DELAYABLE_DEFINE(fx_work, fx_tick);
 static void fx_tick(struct k_work *w) {
     if (fx.mode < 4 || host_led_mode || !fx.enabled) return;
     BUILD_ASSERT(CT_NLEDS == 27, "Corne Studio requires 27 LEDs per side");
     if (!device_is_ready(strip)) return;
+#if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
+    if (fx.mode>=FX_COUNT) {
+        bank_tick();
+        k_work_schedule(&fx_work,K_MSEC(50));
+        return;
+    }
+#endif
     uint8_t color[3];
     int right = IS_ENABLED(CONFIG_SHIELD_CORNE_RIGHT);
     for (int i=0;i<CT_NLEDS;i++) {
@@ -45,7 +79,7 @@ static int fx_load(const char *name,size_t len,settings_read_cb read_cb,void *ar
     struct fx_config saved;
     if (strcmp(name,"state")) return -ENOENT;
     if (len == sizeof(saved) && read_cb(arg,&saved,len) == (int)len &&
-        saved.version==1 && saved.mode<FX_COUNT && saved.hue<360 && saved.sat<=100 &&
+        saved.version==1 && saved.mode<FX_TOTAL && saved.hue<360 && saved.sat<=100 &&
         saved.bright<=100 && saved.enabled<=1 && saved.speed>=1 && saved.speed<=8) fx=saved;
     return 0;
 }
@@ -65,11 +99,21 @@ static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
     bool extended = fx.mode >= 4;
     int err = 0;
     if (op==RGB_EFF_CMD || op==RGB_EFR_CMD) {
-        value=(fx.mode + (op==RGB_EFF_CMD ? 1 : FX_COUNT-1)) % FX_COUNT;
+        value=fx.mode;
+        do {
+            value=(value + (op==RGB_EFF_CMD ? 1 : FX_TOTAL-1)) % FX_TOTAL;
+#if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
+            if (value>=FX_COUNT && !bank_slots[value-FX_COUNT].count) continue;
+#endif
+            break;
+        } while (true);
         op=RGB_EFS_CMD;
     }
     if (op==RGB_EFS_CMD) {
-        if (value>=FX_COUNT) return -EINVAL;
+        if (value>=FX_TOTAL) return -EINVAL;
+#if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
+        if (value>=FX_COUNT && !bank_slots[value-FX_COUNT].count) return -EINVAL;
+#endif
         fx.mode=value;
         fx.enabled=1;
         fx_phase=0;

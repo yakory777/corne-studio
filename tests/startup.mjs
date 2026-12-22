@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import * as bank from '../app/renderer/js/bank.js';
 import * as layout from '../app/renderer/js/layout.js';
 import * as effects from '../app/renderer/js/effects.js';
 import * as hotkeys from '../app/renderer/js/hotkeys.js';
@@ -34,7 +35,7 @@ const cs={
 const commands=[];
 let reachedAutoConnect=false;
 const context={
-  ...layout,...effects,...hotkeys,DEFAULT_LAYERS,fxNames,buildGallery,initPalette,initPaint,
+  audio:null,...bank,...layout,...effects,...hotkeys,DEFAULT_LAYERS,fxNames,buildGallery,initPalette,initPaint,
   document,window:{cs,addEventListener:noop},performance,structuredClone,Option,
   navigator:{serial:{addEventListener:noop,getPorts:async()=>{reachedAutoConnect=true;return []}}},
   Link:class extends EventTarget {connected=true;write(){} async request(c){commands.push(c);return 'OK RGB'}},
@@ -54,3 +55,24 @@ for(const button of buttons)await button.onclick();
 assert.deepEqual(commands,buttons.map(b=>'RGB '+b.dataset.rgb));
 assert.doesNotMatch(source,/(?<!\$)\$\([^()\n]*\)\s*\.(?:forEach|map|filter|reduce|some|every|find)\(/);
 console.log('PASS: init reached autoConnect, all RGB controls, presets and debug console wired');
+
+ids.get('#bankSlot').value='0';
+ids.get('#paintScope').value='all';
+assert.equal(ids.get('#bankSave').disabled,true);
+runInNewContext("state.info={side:'left',fw:'0.7.0',bank:'-1,-1,-1,-1',fx_count:'24'};refreshBank()",context);
+assert.equal(ids.get('#bankSave').disabled,false);
+const savedAt=commands.length;
+await ids.get('#bankSave').onclick();
+assert.equal(commands[savedAt],'LED FW',ids.get('#bankStatus').textContent);
+assert.equal(commands.length,savedAt+10);
+assert.match(commands.at(-1),/^BANK SAVE 0 255 4000 8$/);
+assert.match(ids.get('#bankStatus').textContent,/Обе платы/);
+runInNewContext("state.info.bank='255,-1,-1,-1';refreshBank()",context);
+assert.equal(ids.get('#bankPlay').disabled,false);
+await ids.get('#bankPlay').onclick();
+assert.equal(commands.at(-1),'BANK PLAY 0');
+runInNewContext("state.info.bank='-1,-1,-1,-1';link.request=async cmd=>{if(cmd.startsWith('BANK SAVE'))throw Error('ERR BANK peer')}",context);
+await ids.get('#bankSave').onclick();
+assert.match(ids.get('#bankStatus').textContent,/не подтвердила/);
+assert.equal(ids.get('#bankSave').disabled,false);
+console.log('PASS: save, play and missing peripheral acknowledgement in application UI');

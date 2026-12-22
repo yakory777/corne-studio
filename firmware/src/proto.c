@@ -50,7 +50,7 @@
 
 LOG_MODULE_REGISTER(corne_tool, CONFIG_ZMK_LOG_LEVEL);
 
-#define CT_VERSION "0.6.1"
+#define CT_VERSION "0.7.0"
 #if CT_IS_CENTRAL && IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_BT) && IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
 #include "split_rgb.h"
 #include "oled_wire.h"
@@ -384,6 +384,15 @@ static int rgb_invoke(uint32_t cmd, uint32_t param) {
 }
 
 #include "fx_control.inc"
+#if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
+#include "bank_control.inc"
+#define BANK_INFO_FMT "bank=%d,%d,%d,%d slot=%d "
+#define BANK_LAYER(i) (bank_slots[i].count?(int)bank_slots[i].layer:-1)
+#define BANK_INFO_ARGS BANK_LAYER(0),BANK_LAYER(1),BANK_LAYER(2),BANK_LAYER(3),bank_current(),
+#else
+#define BANK_INFO_FMT ""
+#define BANK_INFO_ARGS
+#endif
 
 static const char *cmd_rgb(char *args) {
     static const struct {
@@ -533,12 +542,12 @@ static void send_info(void) {
     zmk_rgb_underglow_get_state(&rgb_on);
 #endif
     ct_printf("INFO fw=%s side=%s role=%s leds=%d bat=%d usb=%d profile=%d layer=%d rgb=%d host_led=%d "
-              "display=%d img=%d split_rgb=%d peer_rgb=%d peer_led=%d tx_ack=%d tx_err=%d rgb_ack=%d oled2=%d oled_ack=%d oled_err=%d fx_count=%d fx=%d fx_h=%d fx_s=%d fx_b=%d fx_speed=%d layer_name=%s",
+              "display=%d img=%d split_rgb=%d peer_rgb=%d peer_led=%d tx_ack=%d tx_err=%d rgb_ack=%d oled2=%d oled_ack=%d oled_err=%d fx_count=%d fx=%d fx_h=%d fx_s=%d fx_b=%d fx_speed=%d " BANK_INFO_FMT "layer_name=%s",
               CT_VERSION, IS_ENABLED(CONFIG_SHIELD_CORNE_RIGHT) ? "right" : "left",
               CT_IS_CENTRAL ? "central" : "peripheral", CT_NLEDS,
               CT_BATTERY(), zmk_usb_is_powered() ? 1 : 0, profile, layer,
               (fx.mode >= 4 ? fx.enabled : rgb_on) ? 1 : 0, host_led_mode ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0,
-              CT_SPLIT_RGB, split_rgb_ready(), split_rgb_status(), split_rgb_acks(), split_rgb_error(), split_rgb_frames(), CT_SPLIT_RGB && IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY), oled_count(), oled_error(), FX_COUNT, fx.mode, fx.hue, fx.sat, fx.bright, fx.speed, (layer_name && *layer_name) ? layer_name : "-");
+              CT_SPLIT_RGB, split_rgb_ready(), split_rgb_status(), split_rgb_acks(), split_rgb_error(), split_rgb_frames(), CT_SPLIT_RGB && IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY), oled_count(), oled_error(), FX_COUNT, fx.mode, fx.hue, fx.sat, fx.bright, fx.speed, BANK_INFO_ARGS (layer_name && *layer_name) ? layer_name : "-");
 }
 
 /* ------------------------------------------------------------------ */
@@ -583,6 +592,10 @@ static void handle_line(char *line) {
         err = cmd_led(args);
     } else if (!strcmp(cmd, "RGB")) {
         err = cmd_rgb(args);
+#if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
+    } else if (!strcmp(cmd, "BANK")) {
+        err = cmd_bank(args);
+#endif
     } else if (!strcmp(cmd, "DISP")) {
         err = cmd_disp(args);
     } else if (!strcmp(cmd, "BOOT")) {

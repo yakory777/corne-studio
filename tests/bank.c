@@ -1,0 +1,62 @@
+#include <assert.h>
+#include "../firmware/src/bank.h"
+
+static void transfer(const struct bank_record *r, bool corrupt) {
+    struct bank_rx rx={0};
+    uint8_t p[4+BANK_CHUNK]={123,BANK_DATA,0,2};
+    for (size_t off=0;off<bank_size(r);off+=BANK_CHUNK) {
+        size_t n=bank_size(r)-off;
+        if (n>BANK_CHUNK) n=BANK_CHUNK;
+        p[2]=off/BANK_CHUNK;
+        memcpy(p+4,(const uint8_t *)r+off,n);
+        if (corrupt && !off) p[4]^=1;
+        if (off==BANK_CHUNK) {
+            p[2]++;
+            assert(bank_accept(&rx,p,n+4)==RGB_INVALID);
+            p[2]--;
+            p[0]++;
+            assert(bank_accept(&rx,p,n+4)==RGB_INVALID);
+            p[0]--;
+        }
+        enum rgb_result expected=off+n<bank_size(r)?RGB_MORE:(corrupt?RGB_INVALID:RGB_COMPLETE);
+        assert(bank_accept(&rx,p,n+4)==expected);
+    }
+    if (!corrupt) assert(rx.slot==2 && !memcmp(r,&rx.data,bank_size(r)));
+}
+int main(void) {
+    struct bank_record slots[BANK_SLOTS]={0};
+    struct bank_record *r=&slots[0];
+    r->version=1;
+    r->count=1;
+    r->layer=BANK_ALL;
+    bank_set(r->period,800);
+    for (int i=0;i<BANK_FRAMES;i++) memset(r->frame[i],i*32,RGB_BYTES);
+    uint8_t out[RGB_BYTES];
+    bank_set(r->crc,bank_crc(r));
+    transfer(r,false);
+    transfer(r,true);
+    bank_render(r,100,out);
+    assert(out[80]==0);
+    r->count=BANK_FRAMES;
+    bank_set(r->crc,bank_crc(r));
+    assert(bank_valid(r,sizeof(*r)));
+    assert(!bank_valid(r,sizeof(*r)-1));
+    transfer(r,false);
+    transfer(r,true);
+    bank_render(r,150,out);
+    assert(out[0]==48 && out[80]==48);
+    bank_render(r,750,out);
+    assert(out[0]==112);
+    bank_render(r,800,out);
+    assert(!out[0]);
+    slots[1]=slots[2]=*r;
+    slots[1].layer=3;
+    assert(bank_pick(slots,2,3)==1);
+    assert(bank_pick(slots,2,0)==2);
+    assert(bank_pick(slots,1,0)==0);
+    slots[2].count=slots[0].count=0;
+    assert(bank_pick(slots,1,0)==-1);
+    r->count=255;
+    assert(!bank_valid(r,sizeof(*r)));
+    return 0;
+}

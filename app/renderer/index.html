@@ -21,7 +21,7 @@
     <button class="nav-btn" data-tab="stats"><span>▤</span>Статистика</button>
     <button class="nav-btn" data-tab="firmware"><span>⇩</span>Прошивка</button>
     <button class="nav-btn" data-tab="debug"><span>⚙</span>Дебаг</button>
-    <div class="nav-foot" id="navFoot">v0.8.3</div>
+    <div class="nav-foot" id="navFoot">v0.9.0</div>
   </aside>
 
   <main>
@@ -162,14 +162,27 @@
           <div class="row wrap"><button class="btn" id="testSplit">Проверить обе половины</button></div>
           <div class="hint" id="testResult" role="status"></div>
           <p class="hint">По USB уходит до 25 кадров в секунду. Частота на второй половине зависит от связи BLE.
-            Реактивные эффекты используют нажатия с обеих половин. Без приложения клавиатура вернётся к встроенной подсветке.</p>
+            Реактивные эффекты используют нажатия с обеих половин. После остановки потока вернётся выбранный на клавиатуре режим.</p>
         </div>
         <div class="card">
           <div class="row wrap"><h2 style="margin:0">Предпросмотр</h2><span class="grow"></span>
             <label class="check" title="При правке сразу запустить свой режим на клавиатуре"><input type="checkbox" id="livePaint" checked>Сразу на клавиатуру</label>
-            <button class="btn" id="pushPaint">Применить</button>
+            <button class="btn" id="pushPaint">Применить с ПК</button>
           </div>
           <div id="paintStatus" class="hint" role="status"></div>
+          <div class="row wrap">
+            <select id="bankSlot" aria-label="Слот в памяти клавиатуры">
+              <option value="0">Слот 1</option><option value="1">Слот 2</option>
+              <option value="2">Слот 3</option><option value="3">Слот 4</option>
+            </select>
+            <select id="bankMode" aria-label="Способ записи">
+              <option value="auto">Авто · цикл или снимок</option><option value="still">Снимок</option>
+            </select>
+            <button class="btn primary" id="bankSave">Записать в клавиатуру</button>
+            <button class="btn" id="bankPlay">Включить слот</button>
+          </div>
+          <div class="hint" id="bankHint"></div>
+          <div class="hint" role="status" id="bankStatus"></div>
           <div id="lightKb" class="kb-wrap"></div>
           <div class="row wrap"><label class="check"><input id="paintOn" type="checkbox">Цвет по клавишам</label>
           <select id="paintScope"></select><span id="paintCount" class="tag"></span></div>
