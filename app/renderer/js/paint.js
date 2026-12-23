@@ -1,4 +1,5 @@
 import {hexToRgb, mix} from './effects.js';
+import {HOTKEYS,hotkeyFor} from './layer-light.js';
 export const palettes = {
   'Полярная ночь':['#2773ff','#23fbd9','#bc7cff'], 'Сакура':['#ff408d','#ffb9cf','#9145ff'],
   'Янтарь':['#ff3600','#ff9300','#fff2ab'], 'Киберпанк':['#04eaff','#fb00b5','#ffe42a'],
@@ -26,12 +27,13 @@ export function initPaint({$,kb,leds,params,save,layers,labels,active,movie}){
     const layerList=layers();
     const sel=$('#paintScope');sel.replaceChildren(new Option('Все слои','all'));
     layerList.forEach((l,i)=>sel.append(new Option(i+' · '+l.name,String(i))));
-    if(scope!=='all'&&!layerList[+scope])scope='all';
+    HOTKEYS.forEach(h=>sel.append(new Option('Горячие клавиши · '+h.name,String(h.id))));
+    if(scope!=='all'&&!layerList[+scope]&&!hotkeyFor(+scope))scope='all';
     sel.value=scope;
-    labels(kb,scope==='all'?active():+scope);
+    labels(kb,scope==='all'?active():hotkeyFor(+scope)?0:+scope);
     $('#paintOn').checked=cfg().enabled;
     $('#paintMotion').value=cfg().motion;
-    $('#paintUndo').disabled=!history.length;
+    $('#paintUndo').disabled=movie?.()?.canUndo?!movie().canUndo():!history.length;
     for(const [b,key] of underButtons)b.style.borderBottomColor=cfg().maps[scope]?.[key]||cfg().maps.all?.[key]||'';
     $('#paintCount').textContent=Object.keys(cfg().maps[scope]||{}).length+' / 54';
   }
@@ -61,7 +63,7 @@ export function initPaint({$,kb,leds,params,save,layers,labels,active,movie}){
   $('#paintMotion').onchange=e=>{cfg().motion=e.target.value;save();};
   $('#paintScope').onchange=e=>{scope=e.target.value;update();};
   $('#paintOn').onchange=e=>{cfg().enabled=e.target.checked;save();};
-  $('#paintUndo').onclick=()=>{if(history.length){params().paint=history.pop();update();save();}};
+  $('#paintUndo').onclick=()=>{if(movie?.()?.undo){movie().undo();return;}if(history.length){params().paint=history.pop();update();save();}};
   $('#paintClear').onclick=()=>movie?.()?movie().clear():change(map=>Object.keys(map).forEach(k=>delete map[k]));
   const zones={'Все':()=>true,'Левая':l=>l.half==='L','Правая':l=>l.half==='R','WASD':l=>[2,13,14,15].includes(l.pos),'Большие пальцы':l=>l.pos>=36,'Контур':l=>l.under,'Буквы':l=>!l.under&&l.pos<36&&l.pos%12!==0&&l.pos%12!==11};
   for(const [name,fn] of Object.entries(zones)){
@@ -82,6 +84,13 @@ export function initPaint({$,kb,leds,params,save,layers,labels,active,movie}){
     btn.style.setProperty('--sw','linear-gradient(90deg,'+colors.join(',')+')');
     btn.onclick=()=>{colors.forEach((v,i)=>slots[i].value=v);fill(colors);};
     $('#paints').append(btn);
+  }
+  const brushPalette=['#ff445e','#ff9b35','#ffdb44','#59e282','#28bfff','#6868ff','#b974ff','#ff67c2','#ffffff','#000000'];
+  for(const color of brushPalette){
+    const b=document.createElement('button');b.className='brush-swatch';b.style.setProperty('--swatch',color);
+    b.title=color;b.setAttribute('aria-label','Цвет кисти '+color);
+    b.onclick=()=>{brush.value=color;$('#erase').checked=false;};
+    $('#layerSwatches').append(b);
   }
   brush.oninput=()=>$('#erase').checked=false;
   update();

@@ -6,6 +6,11 @@
 #define BANK_LAYERS 16
 #define BANK_RECORDS (BANK_SLOTS+BANK_LAYERS)
 #define BANK_ALL 255
+#define BANK_CTRL 32
+#define BANK_ALT 33
+#define BANK_GUI 34
+#define BANK_SHIFT 35
+#define BANK_TRIGGER_LIMIT 36
 #define BANK_MOVIE 249
 #define BANK_LOCAL 0x10
 #define BANK_REMOTE 0x20
@@ -55,10 +60,10 @@ static inline bool bank_valid(const struct bank_record *r,size_t n) {
     if (n<BANK_HEAD || r->count>BANK_FRAMES || n!=bank_size(r)) return false;
     bool layered=bank_is_layer(r->version);
     if (r->version==3) { if (r->count) return false; }
-    else if (!r->count || (layered ? r->layer>=32 :
+    else if (!r->count || (layered ? r->layer>=BANK_TRIGGER_LIMIT :
         ((r->version&0x8f)!=1 && (r->version&0x8f)!=2))) return false;
     if (!layered && (r->version&BANK_NO_RGB) && !(r->version&(BANK_LOCAL|BANK_REMOTE))) return false;
-    if (r->layer!=BANK_ALL && r->layer>=32) return false;
+    if (!layered && r->layer!=BANK_ALL && r->layer>=BANK_CTRL) return false;
     if (bank_get(r->period)<400 || bank_get(r->period)>60000) return false;
     if (!layered && (r->version&BANK_LOCAL) &&
         (bank_get(bank_movie(r))<400 || bank_get(bank_movie(r))>60000)) return false;
@@ -88,6 +93,17 @@ static inline int bank_pick(const struct bank_record *slots,const struct bank_la
     const struct bank_record *r=&slots[base];
     if (r->count && !(r->version&BANK_NO_RGB) && (r->layer==BANK_ALL || r->layer==layer)) return base;
     return -1;
+}
+/* Modifier profiles are optional and scoped to the current logical slot.
+ * HID masks include both left and right modifiers, in priority order. */
+static inline int bank_pick_mod(const struct bank_record *slots,const struct bank_layer *layers,int base,int layer,uint8_t mods) {
+    if (base<0 || base>=BANK_SLOTS) return -1;
+    const uint8_t masks[]={0x11,0x44,0x88,0x22};
+    for (int i=0;i<4;i++) if (mods&masks[i]) {
+        int index=bank_find_layer(layers,base,BANK_CTRL+i);
+        if (index>=0) return index;
+    }
+    return bank_pick(slots,layers,base,layer);
 }
 static inline bool bank_id_valid(unsigned id,const struct bank_record *r) {
     return id<BANK_RECORDS && (r->version==3 || (bank_is_layer(r->version)==(id>=BANK_SLOTS)));

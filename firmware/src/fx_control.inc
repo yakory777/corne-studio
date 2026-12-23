@@ -8,9 +8,15 @@ static uint32_t fx_phase;
 #include "bank.h"
 #define FX_TOTAL (FX_COUNT+BANK_SLOTS)
 static int bank_current(void) {
-    return fx.mode>=FX_COUNT ? bank_pick(bank_slots,bank_layers,fx.mode-FX_COUNT,zmk_keymap_highest_layer_active()) : -1;
+    return fx.mode>=FX_COUNT ? bank_pick_mod(bank_slots,bank_layers,fx.mode-FX_COUNT,zmk_keymap_highest_layer_active(),zmk_hid_get_explicit_mods()) : -1;
 }
 static void bank_tick(void) {
+    static int last_mods=-1;
+    const int mods=zmk_hid_get_explicit_mods();
+    if (mods!=last_mods) {
+        last_mods=mods;
+        if (keys_stream) ct_printf("MODS %d",mods);
+    }
     int index=bank_current();
     if (index<0) {
         memset(px,0,sizeof(px));

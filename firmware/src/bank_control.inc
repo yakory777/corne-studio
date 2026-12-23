@@ -155,7 +155,7 @@ static const char *cmd_bank(char *args) {
     if (mask<0 || ((mask&4) && (!(mask&3) || layer!=BANK_ALL)) ||
         movie_frames[0]!=((mask&1)?8u:0u) || movie_frames[1]!=((mask&2)?8u:0u))
         return "ERR BANK oled";
-    if (slot<0 || hold<0 || layer<0 || (layer>=32 && layer!=BANK_ALL) || period<400 ||
+    if (slot<0 || hold<0 || layer<0 || (layer>=BANK_TRIGGER_LIMIT && layer!=BANK_ALL) || period<400 ||
         count<1 || received!=(unsigned)count) return "ERR BANK parameters";
     if ((mask&4) && (fx.mode==FX_COUNT+slot || bank_current()==slot)) return "ERR BANK active";
     if ((mask&3) && !(mask&4) && layer!=BANK_ALL) return "ERR BANK layer";

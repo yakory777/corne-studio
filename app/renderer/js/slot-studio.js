@@ -1,6 +1,6 @@
-import {layerPositions,layerProfile} from './layer-light.js';
+import {layerPositions,layerProfile,HOTKEYS,hotkeyFor,modifierProfile} from './layer-light.js';
 import {readSlots,slotMeta,layerEntries,writeBank,bankErrors} from './bank.js';
-import {blank,frameColors,paintMovie,clipPreset,panelPreset,drawPanel,decodePanel,thumbnail,toDevice} from './slot-media.js';
+import {blank,colorAt,frameColors,paintMovie,clipPreset,panelPreset,drawPanel,decodePanel,thumbnail,toDevice} from './slot-media.js';
 
 export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint,capture,live,busy,prepare,release,disableScreens,visible,layers=()=>[],activeLayer=()=>0,followChanged=()=>{}}) {
   const button=id=>$('#'+id);
@@ -11,7 +11,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
   const title=()=>$('#bankName').value.trim().slice(0,36);
   const status=(msg,err=false)=>{const v=$('#bankStatus');v.textContent=msg;v.dataset.error=String(err);};
   const error=e=>status(bankErrors[e.message]||(e.message.startsWith('Нет ответа')?'Нет подтверждения от плат. Проверьте подключение.':e.message),true);
-  const label=v=>v===255?'Все слои':'Слой '+v;
+  const label=v=>v===255?'Общий фон':(hotkeyFor(v)?'Горячие клавиши · '+hotkeyFor(v).name:layers()[v]?.name||'Слой '+v);
   const clips=settings.savedClips||[];
   const memory=settings.slotCopies||{};
   const metadata=i=>slotMeta(info(),i);
@@ -36,7 +36,41 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
   let clip={frames:[blank],period:2000,hold:false},cursor=0,running=false,started=0;
   let panels=[null,null],libraryIndex=-1,previous='',lastInfo='',pending=false;
   const undo=[],panelUI=[],drafts=new Set();
-  let following=false,autoSignature='';
+  let following=false,autoSignature='',editorOpen=false,editingKey=null;
+  const layerDrafts=new Map();
+  const target=()=>Number($('#layerAutoTarget').value);
+  const draftKey=(i=selected(),l=target())=>main()+i+':'+l;
+  function rememberDraft(){
+    if(editingKey&&movieOn())layerDrafts.set(editingKey,{clip:structuredClone(clip),cursor});
+  }
+  function openLayer(remember=true){
+    if(pending)return;
+    const l=target();if(l!==255&&!layers()[l]&&!hotkeyFor(l))return;
+    if(remember)rememberDraft();
+    setFollow(false);paint.setScope(l);editingKey=draftKey();
+    const saved=layerDrafts.get(editingKey);
+    const cached=(l===255?entry(selected()):layerCache(selected(),l))?.profile;
+    const valid=cached&&!cached.only&&cached.layer===l;
+    clip=saved?structuredClone(saved.clip):valid?{frames:[...cached.frames],period:cached.period,hold:cached.hold}:{frames:[blank],period:1000,hold:false};
+    if(!saved&&!valid&&hotkeyFor(l)){
+      try{clip=layerProfile({layers:layers(),leds,index:l,color:'#42c9ff',brightness:65}).profile;}catch{}
+    }
+    cursor=saved?Math.min(saved.cursor,clip.frames.length-1):0;running=false;started=performance.now();undo.length=0;
+    const base=entry(selected())?.profile;panels=base?.layer===255?structuredClone(base.panels||[null,null]):[null,null];
+    $('#bankMode').value='movie';drawFrames();drawPanels();refresh();
+    const onDevice=l===255?!!metadata(selected())?.count:variants(selected()).some(x=>x.layer===l)||readSlots(info())?.[selected()]===l;
+    status(saved?'Открыт черновик · '+label(l):valid?'Открыта сохранённая раскраска · '+label(l):
+      onDevice?'На устройстве есть профиль, но на этом ПК нет его копии. Новый рисунок заменит его только после записи.':'Готово к раскраске · '+label(l));
+  }
+  function enterEditor(){
+    editorOpen=true;
+    if(!editingKey||editingKey!==draftKey()||!movieOn())openLayer();
+    else {setFollow(false);paint.setScope(target());refresh();}
+  }
+  function leaveEditor(){
+    rememberDraft();editingKey=null;editorOpen=false;setFollow(false);
+    $('#bankMode').value='auto';paint.setScope(255);drawFrames();refresh();
+  }
   function setFollow(on){
     on=!!on;if(on!==following){following=on;followChanged(on);}
     $('#bankFollow').checked=on;
@@ -45,36 +79,53 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     const list=layers(),sel=$('#layerAutoTarget'),sig=JSON.stringify(list);
     if(sig!==autoSignature){
       const prev=sel.value;autoSignature=sig;
-      sel.replaceChildren(...list.map((l,i)=>new Option(l.name||'Слой '+i,String(i))));
-      sel.value=list[Number(prev)]&&prev!==''?prev:String(list.length>1?1:0);
+      sel.replaceChildren(new Option('Общий фон (обычная подсветка)','255'),...list.map((l,i)=>new Option(l.name||'Слой '+i,String(i))),...HOTKEYS.map(h=>new Option('Горячие клавиши · '+h.name,String(h.id))));
+      sel.value=prev==='255'||hotkeyFor(Number(prev))||(list[Number(prev)]&&prev!=='')?prev:String(list.length>1?1:0);
     }
+    const shortcuts=$('#hotkeyChoices');
+    shortcuts.replaceChildren(...HOTKEYS.map(h=>{
+      const b=action(h.name,()=>{if(!pending){sel.value=String(h.id);openLayer();}});
+      if(target()===h.id)b.className+=' active';b.disabled=pending;return b;
+    }));
     let count=0;
-    try{count=layerPositions(list,Number(sel.value),$('#layerAutoKind').value||'smart').positions.size;}catch{}
-    $('#layerAutoCount').textContent=count+' клавиш';
-    $('#layerAutoPreview').disabled=pending||!count;
-    $('#layerAutoSave').disabled=pending||!count||!link.connected||!layerEntries(info());
-    const i=info(),l=activeLayer();
+    const kind=$('#layerAutoKind').value||'smart',hotkey=hotkeyFor(target());
+    try{if((kind!=='manual'||hotkey)&&target()!==255)count=layerPositions(list,target(),kind).positions.size;}catch{}
+    const colored=movieOn()&&scope()===target()?leds.filter(l=>l.pos!==null&&colorAt(clip.frames[cursor],l).some(Boolean)).length:0;
+    $('#layerAutoCount').textContent='Раскрашено '+colored+' / 42';
+    $('#layerAutoPreview').disabled=pending||!count||(kind==='manual'&&!hotkey);
+    $('#layerAutoKind').disabled=!!hotkey;
+    $('#layerAutoTarget').disabled=pending;
+    $('#layerAutoSave').disabled=pending||!link.connected||!readSlots(info())||!layerEntries(info())||displayOnly()||!!hotkey&&info().hotkeys!=='1';
+    $('#layerAutoSave').textContent=hotkey?'Записать '+hotkey.name+' и проверить':target()===255?'Записать общий фон':'Записать слой и проверить';
+    const i=info(),l=shownLayer();
     const cached=layerCache(Number(i.slot),l)?.profile||entry(Number(i.slot))?.profile;
     const hasPreview=!!cached&&!cached.only&&(cached.layer===255||cached.layer===l);
     $('#layerAutoStatus').textContent=following?
-      'Активный слой: '+(list[l]?.name||l)+' · '+(+i.slot>=0?'слот '+(+i.slot+1):'слот не включён')+
+      'Активная раскраска: '+label(l)+' · '+(+i.slot>=0?'слот '+(+i.slot+1):'слот не включён')+
       (i.bankrec!==undefined?' · запись '+i.bankrec:'')+(i.host_led==='1'?' · поток ПК ещё активен':' · управление прошивкой')+(hasPreview?'':' · нет локальной копии кадра'):
-      'Выбери слой и цвет. При удержании клавиши включится его профиль, при отпускании — общий фон.';
+      hotkey?info().hotkeys!=='1'?'Для автономных горячих клавиш обнови обе платы до 0.8.3. Рисовать можно уже сейчас.':'При удержании '+hotkey.name+' включится эта раскраска. При отпускании вернётся предыдущий слой.':target()===255?'Общий фон включён, когда для активного слоя нет отдельной раскраски.':
+      'Раскрась клавиши. При удержании слоя включится его рисунок; при отпускании — общий фон. Если слот пуст, общий фон будет создан из текущего эффекта с ПК.';
   }
   function createAuto(){
     const index=Number($('#layerAutoTarget').value);
     const {profile,positions}=layerProfile({layers:layers(),leds,index,kind:$('#layerAutoKind').value||'smart',
       color:$('#layerAutoColor').value,background:$('#layerAutoBg').value,brightness:$('#layerAutoBright').value});
-    setFollow(false);paint.setScope(index);mark();clip=profile;cursor=0;running=false;started=performance.now();
+    if(editorOpen&&editingKey!==draftKey())openLayer();
+    setFollow(false);paint.setScope(index);editingKey=draftKey();mark();clip=profile;cursor=0;running=false;started=performance.now();
     $('#bankMode').value='movie';drawFrames();refresh();status('Готово: '+positions.size+' клавиш. Запиши профиль в слот.');
   }
-  $('#layerAutoTarget').onchange=refreshAuto;$('#layerAutoKind').onchange=refreshAuto;
+  $('#layerAutoTarget').onchange=()=>openLayer();$('#layerAutoKind').onchange=refreshAuto;
   $('#layerAutoPreview').onclick=()=>{try{createAuto();}catch(e){error(e);}};
   $('#layerAutoSave').onclick=async()=>{try{
     const slots=readSlots(info()),i=selected();
     // Новый слот получает общий фон до переключения редактора на целевой слой.
-    const base=(slots?.[i]===-1||(slots?.[i]===255&&metadata(i)?.count===0))?{...capture('auto','all'),layer:255,panels:[null,null],only:false,name:title()||'Слот '+(i+1)}:null;
-    createAuto();await run('save',base);
+    const base=target()!==255&&(slots?.[i]===-1||(slots?.[i]===255&&metadata(i)?.count===0))?{...capture('auto','all'),layer:255,panels:[null,null],only:false,name:title()||'Слот '+(i+1)}:null;
+    // Never regenerate on save: retain every manual brush edit in the current draft.
+    if(!movieOn()||scope()!==target()||editingKey!==draftKey()){
+      if(!editorOpen&&target()!==255&&($('#layerAutoKind').value||'smart')!=='manual')createAuto();
+      else openLayer();
+    }
+    await run('save',base);
   }catch(e){error(e);}};
   $('#bankFollow').onchange=async e=>{
     if(pending)return;
@@ -82,8 +133,12 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     if(on&&link.connected){pending=true;try{await prepare();}catch(err){setFollow(false);error(err);}finally{pending=false;release();link.write('INFO');}}
     refresh();
   };
+  function shownLayer(){
+    const i=Number(info().slot);
+    return modifierProfile(info().mods,variants(i).map(v=>v.layer))??activeLayer();
+  }
   function followColors(){
-    const i=Number(info().slot),l=activeLayer(),p=layerCache(i,l)?.profile||entry(i)?.profile;
+    const i=Number(info().slot),l=shownLayer(),p=layerCache(i,l)?.profile||entry(i)?.profile;
     return p&&!p.only&&(p.layer===255||p.layer===l)?frameColors(p,leds,performance.now(),-1):frameColors({frames:[blank],period:1000},leds,0,0);
   }
   function card(name,desc,data,active,fn){
@@ -109,7 +164,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     if(!force&&previous===signature)return;
     previous=signature;
     const list=$('#bankCards');list.replaceChildren();
-    if(!slots){$('#bankCapacity').textContent='Библиотека ПК';return;}
+    if(!slots){$('#bankCapacity').textContent='Не подключено';list.append(card('Черновик','На этом ПК',null,true,()=>{}));return;}
     const used=slots.filter(x=>x>=0).length;
     const bytes=[0,0];
     slots.forEach((v,j)=>{
@@ -128,7 +183,9 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
       const active=+info().slot===j||info().screens?.split(',').includes(String(j));
       list.append(card((active?'● ':'')+(j+1)+' · '+(v<0?'Свободно':cache?.name||'Слот'),desc+(count?' · слоёв '+count:''),cache?.profile,i===j,()=>{
         if(pending)return;
+        if(editorOpen)rememberDraft();
         $('#bankSlot').value=String(j);
+        if(editorOpen){$('#bankName').value=cache?.name||'';openLayer(false);return;}
         if(cache?.profile)load(cache.profile);
         else if(count){paint.setScope(variants(j)[0].layer);selectLayer();}
         $('#bankName').value=cache?.name||'';
@@ -146,6 +203,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
       }
       if(!slots)drafts.clear();
       lastInfo=info().bank||'';
+      if(editorOpen&&editingKey&&editingKey!==draftKey()&&!pending){openLayer();return;}
     }
     const ready=link.connected&&!!slots&&info().fw!=='demo'&&!pending;
     const occupied=ready&&slots[selected()]>=0,modern=ready&&slots.length===16;
@@ -175,24 +233,27 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     selector.disabled=pending||displayOnly();
     const slots=readSlots(info()),i=selected(),all=layerEntries(info());
     const own=variants(i);
-    const layers=[255,...own.map(v=>v.layer)];
+    const layers=[255,...own.filter(v=>!hotkeyFor(v.layer)).map(v=>v.layer)];
     const legacy=slots?.[i];
     if(legacy>=0&&legacy<32&&!layers.includes(legacy))layers.push(legacy);
     list.replaceChildren(...layers.map(layer=>{
       const opt=Array.from($('#paintScope').options||[]).find(o=>o.value===String(layer));
       const b=action((layer===255?'Общий':opt?.textContent||'Слой '+layer),()=>{
         if(pending)return;
+        if(editorOpen){$('#layerAutoTarget').value=String(layer);openLayer();return;}
         paint.setScope(layer);selectLayer();
       });
       if(scope()===layer)b.className+=' active';
       b.disabled=pending;
       return b;
     }));
-    $('#bankLayerStatus').textContent=all?
-      (own.length+' отдельных слоёв в слоте · '+all.length+'/16 дополнительных записей занято'):
+    list.hidden=!own.length&&!(legacy>=0&&legacy<32);
+    $('#bankLayerStatus').textContent=!slots?'Подключи клавиатуру, чтобы записать раскраску.':all?
+      (own.length+' настроек слоёв и хоткеев · '+all.length+'/16 дополнительных записей занято'):
       'Для независимых слоёв в одном слоте нужна прошивка 0.8.1 на обеих платах.';
   }
   function selectLayer(){
+    if(editorOpen){$('#layerAutoTarget').value=String(scope());openLayer();return;}
     setFollow(false);
     const i=selected(),layer=scope();
     const cached=layer===255?entry(i):layerCache(i,layer);
@@ -217,6 +278,12 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     if(i<0)i=slots?.indexOf(-1)??-1;
     if(i>=0)drafts.add(i);
     if(i<0){status('Нет свободных слотов. Сохрани проект в библиотеку ПК.',true);return;}
+    if(editorOpen){
+      const copyClip=copy&&movieOn()?structuredClone(clip):null,oldTitle=title();
+      rememberDraft();$('#bankSlot').value=String(i);$('#bankName').value=copyClip?(oldTitle+' · копия').slice(0,36):'';
+      if(copyClip)layerDrafts.set(draftKey(),{clip:copyClip,cursor});
+      openLayer(false);return;
+    }
     const source=scope()===255?entry(selected()):layerCache(selected(),scope());
     if(copy && source?.profile){load(source.profile);$('#bankName').value=((source.name||source.profile.name)+' · копия').slice(0,36);}
     $('#bankSlot').value=String(i);
@@ -236,16 +303,17 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     $('#movieAdd').disabled=$('#movieCopy').disabled=clip.frames.length===8;
     $('#movieDrop').disabled=clip.frames.length===1;
     $('#movieUndo').disabled=!undo.length;
+    if(movieOn())$('#paintUndo').disabled=!undo.length;
     $('#movieLeft').disabled=cursor===0;$('#movieRight').disabled=cursor===clip.frames.length-1;
     $('#movieFrames').replaceChildren(...clip.frames.map((f,i)=>card(String(i+1),'',{frames:[f]},cursor===i,()=>{cursor=i;changed();})));
   }
   function changed(play=false){
     setFollow(false);
     running=play;started=performance.now();
-    drawFrames();refresh();live();
+    rememberDraft();drawFrames();refresh();live();
   }
-  function replaceFrame(f){mark();clip.frames[cursor]=f;changed();}
-  const painter={paint:map=>replaceFrame(paintMovie(clip.frames[cursor],map)),clear:()=>replaceFrame(blank)};
+  function replaceFrame(f){if(pending)return;mark();clip.frames[cursor]=f;changed();}
+  const painter={paint:map=>replaceFrame(paintMovie(clip.frames[cursor],map)),clear:()=>replaceFrame(blank),undo:()=>$('#movieUndo').onclick(),canUndo:()=>!!undo.length};
   const duration=v=>Math.min(60000,Math.max(400,Math.round((Number(v)||1)*1000)));
   $('#movieCreate').onclick=()=>{
     mark();clip={frames:[blank],period:2000,hold:false};cursor=0;
@@ -315,12 +383,13 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     return structuredClone({...data,layer,panels:layer===255?panels:[null,null],only,name:title()||('Проект '+(clips.length+1))});
   }
   function load(v){
-    setFollow(false);
+    rememberDraft();setFollow(false);
     const p=structuredClone(v);
     $('#bankName').value=p.name;
     $('#bankMode').value=p.only?'none':'movie';
     panels=p.panels||[null,null];$('#panelFold').open=panels.some(Boolean);
     paint.setScope(p.layer);
+    if(editorOpen){$('#layerAutoTarget').value=String(p.layer);editingKey=draftKey();}
     if(!p.only)clip={frames:p.frames,period:p.period,hold:p.hold};
     cursor=0;running=!p.only&&clip.frames.length>1;started=performance.now();undo.length=0;
     drawFrames();drawPanels();refresh();
@@ -353,12 +422,15 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
         wire=toDevice(profile,leds,main(),cal());
         mask=(wire.panels[0]?1:0)|(wire.panels[1]?2:0)|(profile.only?4:0);
         const all=layerEntries(info());
+        if(hotkeyFor(profile.layer)&&info().hotkeys!=='1')throw Error('Для горячих клавиш обнови обе платы до 0.8.3.');
         if(profile.layer!==255&&!all)throw Error('Для записи отдельных слоёв обнови обе платы до 0.8.1.');
         const existing=profile.layer===255?!!metadata(i)?.count || (slots.length===4&&slots[i]>=0):
           variants(i).some(v=>v.layer===profile.layer);
         if(profile.layer!==255&&!existing&&all.length===16)throw Error(bankErrors['ERR BANK layers full']);
         if(slots.length===4&&(mask||profile.hold||![1,8].includes(profile.frames.length)))throw Error('Обнови обе платы до 0.8.0.');
         const dark=!profile.only&&wire.frames.every(f=>f===blank);
+        const missingPanels=profile.layer===255&&!profile.only&&(metadata(i)?.mask&3)&&!entry(i)?.profile;
+        if(missingPanels&&!window.confirm('В этом слоте есть OLED-анимации без копии на ПК. Перезапись общего фона удалит их. Продолжить?'))return;
         if((existing||dark)&&!window.confirm((dark?'В выбранном профиле светодиоды погаснут. ':'')+
           (existing?'Заменить ':'Записать ')+label(profile.layer)+' в слоте '+(i+1)+' на обеих платах? Остальные слои не изменятся.'))return;
       }
@@ -367,7 +439,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
       if(['play','save'].includes(op)&&!(mask&4))await prepare();
       if(op==='delete'){
         await link.request('BANK DELETE '+i,'OK BANK DELETE '+i,45000);
-        delete memory[k];await persist();$('#bankName').value='';status('Слот удалён с обеих плат.');
+        delete memory[k];for(const d of layerDrafts.keys())if(d.startsWith(k+':'))layerDrafts.delete(d);editingKey=null;await persist();$('#bankName').value='';status('Слот удалён с обеих плат.');
       }else if(op==='stop'){
         await link.request('BANK STOP');status('Автономные анимации OLED остановлены.');
       }else{
@@ -380,6 +452,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
           const prev=memory[k]||{};
           if(profile.layer===255)memory[k]={...prev,name:profile.name,profile,crc};
           else memory[k]={...prev,name:profile.name,layers:{...prev.layers,[profile.layer]:{profile,crc}}};
+          if(editingKey===draftKey(i,profile.layer))rememberDraft();
           await persist();
         }else await link.request('BANK PLAY '+i);
         if(mask&3)disableScreens(mask);
@@ -399,6 +472,6 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
   $('#paintScope').addEventListener('change',selectLayer);
   $('#bankScope').onchange=e=>{paint.setScope(e.target.value==='all'?255:Number(e.target.value));selectLayer();live();};
   drawFrames();drawPanels();drawLibrary();refresh();
-  return {refresh,displayOnly,following:()=>following,setFollow,painter:()=>movieOn()?painter:null,
+  return {refresh,displayOnly,enterEditor,leaveEditor,shownLayer,following:()=>following,setFollow,painter:()=>movieOn()?painter:null,
     colors:()=>following?followColors():movieOn()?frameColors(clip,leds,performance.now()-started,running?-1:cursor):null};
 }

@@ -1,5 +1,15 @@
 import {encodeFrame} from './split-rgb.js';
 import {hexToRgb} from './effects.js';
+export const HOTKEYS=[
+  {id:32,name:'Ctrl',mask:0x11,keys:'C V X Z A S F Y P N O W T R B I U H G D'},
+  {id:33,name:'Alt',mask:0x44,keys:'TAB F4 LEFT RIGHT SPACE'},
+  {id:34,name:'Win',mask:0x88,keys:'E R D L S TAB LEFT RIGHT UP DOWN'},
+  {id:35,name:'Shift',mask:0x22,keys:'HOME END LEFT RIGHT UP DOWN TAB DEL INS'}
+];
+export const hotkeyFor=id=>HOTKEYS.find(h=>h.id===id);
+export function modifierProfile(mods,available){
+  return HOTKEYS.find(h=>(Number(mods)&h.mask)&&available.includes(h.id))?.id;
+}
 const normalized=s=>String(s||'').trim().replace(/\s+/g,' ');
 const symbols=new Set('EXCL EXCLAMATION AT HASH POUND DLLR DOLLAR PRCNT PERCENT CARET AMPS AMPERSAND ASTRK ASTERISK LPAR RPAR LEFT_PARENTHESIS RIGHT_PARENTHESIS MINUS EQUAL LBKT RBKT LBRC RBRC LEFT_BRACKET RIGHT_BRACKET LEFT_BRACE RIGHT_BRACE BSLH BACKSLASH GRAVE TILDE UNDER UNDERSCORE PLUS PIPE COLON SEMI SEMICOLON SQT SINGLE_QUOTE DQT DOUBLE_QUOTE COMMA DOT PERIOD FSLH SLASH QMARK QUESTION LESS GREATER LT GT KP_PLUS KP_MINUS KP_MULTIPLY KP_DIVIDE KP_DOT KP_EQUAL'.split(' '));
 export function bindingKind(binding) {
@@ -25,6 +35,12 @@ export function smartKind(layer) {
   return 'changed';
 }
 export function layerPositions(layers,index,kind='smart') {
+  const hotkey=hotkeyFor(index);
+  if(hotkey){
+    const keys=new Set(hotkey.keys.split(' ')),positions=new Set();
+    (layers[0]?.bindings||[]).forEach((b,pos)=>{const m=/^&(?:kp|mt\s+\S+|lt\s+\S+)\s+(\S+)$/.exec(normalized(b));if(m&&keys.has(m[1].toUpperCase()))positions.add(pos);});
+    return {positions,kind:'hotkeys'};
+  }
   const layer=layers[index];
   if(!layer?.bindings)throw Error('Открой актуальную раскладку и выбери слой');
   const resolved=kind==='smart'?smartKind(layer):kind;
@@ -37,7 +53,7 @@ export function layerPositions(layers,index,kind='smart') {
   return {positions,kind:resolved};
 }
 export function layerProfile({layers,leds,index,kind='smart',color='#28bfff',background='#000000',brightness=40}) {
-  if(!Number.isInteger(index)||index<0||index>=32)throw Error('Выбери конкретный слой');
+  if(!Number.isInteger(index)||index<0||(index>=32&&!hotkeyFor(index)))throw Error('Выбери конкретный слой');
   const {positions,kind:resolved}=layerPositions(layers,index,kind);
   if(!positions.size)throw Error('На выбранном слое нет таких клавиш. Измени фильтр или загрузи актуальную раскладку.');
   if(!/^#[\da-f]{6}$/i.test(color)||!/^#[\da-f]{6}$/i.test(background))throw Error('Проверь цвета');

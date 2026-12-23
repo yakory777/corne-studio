@@ -40,6 +40,7 @@
 
 #if CT_IS_CENTRAL
 #include <zmk/keymap.h>
+#include <zmk/hid.h>
 #include <zmk/events/layer_state_changed.h>
 #if IS_ENABLED(CONFIG_ZMK_BLE)
 #include <zmk/ble.h>
@@ -50,7 +51,7 @@
 
 LOG_MODULE_REGISTER(corne_tool, CONFIG_ZMK_LOG_LEVEL);
 
-#define CT_VERSION "0.8.2"
+#define CT_VERSION "0.8.3"
 #if CT_IS_CENTRAL && IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_BT) && IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
 #include "split_rgb.h"
 #include "bank.h"
@@ -387,8 +388,8 @@ static int rgb_invoke(uint32_t cmd, uint32_t param) {
 #include "fx_control.inc"
 #if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
 #include "bank_control.inc"
-#define BANK_INFO_FMT "bank=%s slot=%d bankrec=%d "
-#define BANK_INFO_ARGS bank_list(),fx.mode>=FX_COUNT?(int)fx.mode-FX_COUNT:-1,bank_current(),
+#define BANK_INFO_FMT "bank=%s slot=%d bankrec=%d hotkeys=1 mods=%u "
+#define BANK_INFO_ARGS bank_list(),fx.mode>=FX_COUNT?(int)fx.mode-FX_COUNT:-1,bank_current(),(unsigned)zmk_hid_get_explicit_mods(),
 #else
 #define BANK_INFO_FMT ""
 #define BANK_INFO_ARGS

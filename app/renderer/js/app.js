@@ -167,6 +167,7 @@ function initKeyboards() {
   kbs.overview = renderKeyboard($('#overviewKb'), { showLeds: false });
   kbs.layers = renderKeyboard($('#layersKb'), { showLeds: false });
   kbs.light = renderKeyboard($('#lightKb'));
+  kbs.pcLight = renderKeyboard($('#pcLightKb'));
   kbs.debug = renderKeyboard($('#debugKb'), { showLeds: false });
   kbs.leds = renderKeyboard($('#ledKb'));
   kbs.demo = renderKeyboard($('#demoKb'));
@@ -382,6 +383,7 @@ link.addEventListener('line', (e) => {
   const line = e.detail;
   if (line.startsWith('KEY ')) onKey(line);
   else if (line.startsWith('LAYER ')) onLayer(line);
+  else if (/^MODS \d+$/.test(line)) { state.info.mods=line.slice(5); if(slotStudio?.following()){const shown=slotStudio.shownLayer();applyLabels(kbs.light,shown>=32?0:shown);slotStudio.refresh();} }
   else if (line.startsWith('INFO')) {
     state.info = parseInfo(line);
     refreshBank();
@@ -485,9 +487,10 @@ function setActiveLayer(l) {
   if (l === state.layer) return;
   state.layer = l;
   paint?.update();
-  if(slotStudio?.following()){applyLabels(kbs.light,l);slotStudio.refresh();}
+  if(slotStudio?.following()){const shown=slotStudio.shownLayer();applyLabels(kbs.light,shown>=32?0:l);slotStudio.refresh();}
   applyLabels(kbs.overview, l);
   applyLabels(kbs.debug, l);
+  if(kbs.pcLight)applyLabels(kbs.pcLight,l);
   renderLayerTabs();
 }
 
@@ -703,14 +706,30 @@ function testSplit(){
 
 function refreshBank(){slotStudio?.refresh();}
 
+let lightingView='ready';
+function setupLightingView(){
+  function select(view){
+    if(bankBusy||view===lightingView)return;
+    const custom=view==='custom';
+    stopStream();$('#livePaint').checked=false;
+    lightingView=view;
+    $('#lightReadyPane').hidden=custom;$('#lightCustomPane').hidden=!custom;
+    for(const [id,on] of [['lightReadyTab',!custom],['lightCustomTab',custom]]){
+      const b=$('#'+id);b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on));
+    }
+    if(custom)slotStudio.enterEditor();else slotStudio.leaveEditor();
+  }
+  $('#lightReadyTab').onclick=()=>select('ready');
+  $('#lightCustomTab').onclick=()=>select('custom');
+}
 function setupSlots(){
   slotStudio=initSlots({$,leds,settings,saveSettings,info:()=>state.info,link,main:MH,paint,
     visible:()=>currentTab==='lighting',
     cal:()=>tools?.calib||{r:1,g:1,b:1},
     layers:getLayers,activeLayer:()=>state.layer,
-    followChanged:on=>applyLabels(kbs.light,on||$('#paintScope').value==='all'?state.layer:Number($('#paintScope').value)),
+    followChanged:on=>{const layer=on?slotStudio?.shownLayer()??state.layer:$('#paintScope').value==='all'?state.layer:Number($('#paintScope').value);applyLabels(kbs.light,layer>=32?0:layer);},
     capture:(mode,scope=$('#paintScope').value)=>captureBank({id:effectOf(light.id),params:light.params,leds,main:'L',
-      cal:{r:1,g:1,b:1},scope,mode,
+      cal:{r:1,g:1,b:1},scope:scope!=='all'&&Number(scope)>=32?'0':scope,mode,
       context:{pressed:state.pressed,presses:state.presses,layer:state.layer,audio},now:performance.now()/1000}),
     live:()=>{if($('#bankMode').value!=='none')liveEdit();},
     prepare:async()=>{
@@ -759,8 +778,9 @@ function previewLoop() {
     leds.forEach((l, i) => {
       const c = colors[i];
       const css = `rgb(${c.map((v) => Math.max(0, Math.min(255, v * 1.6 + 10)) | 0).join(',')})`;
-      kbs.light.setLed(l.half, l.index, css);
-      if (l.pos !== null) kbs.light.setKeyColor(l.pos, `rgb(${c.map((v) => Math.min(255, v * 1.4) | 0).join(',')})`);
+      const kb=lightingView==='custom'?kbs.light:kbs.pcLight;
+      kb.setLed(l.half, l.index, css);
+      if (l.pos !== null) kb.setKeyColor(l.pos, `rgb(${c.map((v) => Math.min(255, v * 1.4) | 0).join(',')})`);
     });
   }
   requestAnimationFrame(previewLoop);
@@ -768,7 +788,7 @@ function previewLoop() {
 
 // Один таймер на всё: включает ручной режим, когда есть что показывать, и отдаёт подсветку прошивке, когда нечего
 setInterval(async () => {
-  const want = !bankBusy && !slotStudio?.following() && link.connected && !!state.info.fw && (streaming || (overlays.size > 0 && currentTab !== 'debug')) && !walkTimer;
+  const want = !bankBusy && !slotStudio?.following() && link.connected && !!state.info.fw && (streaming || (overlays.size > 0 && currentTab !== 'debug' && !(Number(state.info.slot)>=0))) && !walkTimer;
   if (!want) {
     if (hostMode) {
       hostMode = false;
@@ -841,7 +861,7 @@ function stopStream(sendFw = true) {
   if (!streaming) return;
   streaming = false;
   previewStatus();
-  $('#streamBtn').textContent = '▶ Включить на клавиатуре';
+  $('#streamBtn').textContent = '▶ Запустить с ПК';
   $('#streamBtn').classList.add('primary');
   $('#streamStat').textContent = '';
 }
@@ -1483,14 +1503,14 @@ async function init() {
     syncParamsUI();
     liveEdit();
   };
-  $('#livePaint').checked=settings.livePaint!==false;
+  $('#livePaint').checked=false;
   $('#livePaint').onchange=e=>{
     if(e.target.checked)slotStudio?.setFollow(false);
     saveSettings({livePaint:e.target.checked});
     if(e.target.checked)liveEdit();else stopStream();
   };
   $('#pushPaint').onclick=startStream;
-  setupSlots();
+  setupSlots();setupLightingView();
   $('#testSplit').onclick=testSplit;
   $('#paintScope').addEventListener('change',liveEdit);
   setInterval(()=>{if(currentTab==='lighting')previewStatus();},500);

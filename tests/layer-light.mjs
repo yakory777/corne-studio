@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {layerProfile,bindingKind,layerPositions} from '../app/renderer/js/layer-light.js';
+import {layerProfile,bindingKind,layerPositions,modifierProfile} from '../app/renderer/js/layer-light.js';
 import {buildLeds} from '../app/renderer/js/layout.js';
 import {colorAt} from '../app/renderer/js/slot-media.js';
 import {DEFAULT_LAYERS} from '../app/renderer/js/default-keymap.js';
@@ -14,3 +14,11 @@ assert.equal(bindingKind('&trans'),'inactive');assert.equal(bindingKind('&kp LS(
 assert.equal(bindingKind('&kp KP_N0'),'digits');assert.equal(bindingKind('&kp F24'),'function');
 assert.equal(bindingKind('&kp LEFT'),'nav');assert.equal(bindingKind('&mt LCTRL N1'),'digits');
 console.log('PASS: NUMBER 10 digits, both LED halves, F1–F12 and binding categories');
+
+const ctrl=layerProfile({layers,leds,index:32,kind:'smart',color:'#ffffff',brightness:100});
+for(const k of ['C','V','X','Z'])assert.ok(ctrl.positions.has(layers[0].bindings.indexOf('&kp '+k)));
+assert.equal(modifierProfile(0x10,[32]),32);
+assert.equal(modifierProfile(0x22,[35]),35);
+assert.equal(modifierProfile(0x11,[33]),undefined);
+assert.equal(modifierProfile(0x55,[32,33]),32);
+console.log('PASS: hotkey starter colors and left/right modifier selection');

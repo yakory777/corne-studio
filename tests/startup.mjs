@@ -40,8 +40,8 @@ const context={
   document,window:{cs,addEventListener:noop},performance,structuredClone,Option,
   navigator:{serial:{addEventListener:noop,getPorts:async()=>{reachedAutoConnect=true;return []}}},
   Link:class extends EventTarget {connected=true;write(){} async request(c){commands.push(c);return 'OK RGB'}},
-  renderKeyboard:()=>({setLabel:noop,setIndex:noop,setKeyColor:noop,setClass:noop,
-    clearClass:noop,setLed:noop,onKeyClick:noop}),
+  renderKeyboard:el=>({setLabel:noop,setIndex:noop,setKeyColor:noop,setClass:noop,
+    clearClass:noop,setLed:noop,onKeyClick:fn=>{el.keyClick=fn;}}),
   initLayers:noop,renderPicker:noop,initStats:noop,initBuild:noop,initTrainer:noop,
   initProfiles:noop,initDuo:noop,initGames:noop,initAchievements:noop,initTools:noop,
   setInterval:noop,clearInterval:noop,requestAnimationFrame:noop
@@ -165,3 +165,50 @@ assert.equal(auto.at(-1),'BANK SAVE 0 1 1000 1');
 assert.equal(ids.get('#bankFollow').checked,true);
 assert.equal(ids.get('#livePaint').checked,false);
 console.log('PASS: auto NUMBER profile saves base and overlay in same slot and returns control to firmware');
+
+const manual=[];context.trackManual=c=>manual.push(c);
+runInNewContext(`
+state.info={side:'left',fw:'0.8.3',hotkeys:'1',mods:'0',slot:'0',bank:'255,'+Array(15).fill(-1).join(','),bmeta:'011234'+'000000'.repeat(15),blayers:'00011234'+'ffff0000'.repeat(15)};
+link.request=async cmd=>{trackManual(cmd);return cmd.startsWith('BANK SAVE')?'OK BANK SAVE 0 4321':'OK BANK';};
+refreshBank();
+`,context);
+await press('lightCustomTab');
+assert.equal(ids.get('#lightReadyPane').hidden,true);
+assert.equal(ids.get('#lightCustomPane').hidden,false);
+ids.get('#layerAutoTarget').value='1';ids.get('#layerAutoTarget').onchange();
+await press('paintClear');
+ids.get('#brush').value='#ff0000';ids.get('#lightKb').keyClick(1);
+ids.get('#brush').value='#00ff00';ids.get('#lightKb').keyClick(10);
+let custom=runInNewContext("slotStudio.colors()",context);
+const geom=layout.buildLeds(),ledAt=pos=>geom.findIndex(l=>l.pos===pos);
+assert.deepEqual([...custom[ledAt(1)]],[255,0,0]);
+assert.deepEqual([...custom[ledAt(10)]],[0,255,0]);
+await press('paintUndo');
+custom=runInNewContext("slotStudio.colors()",context);
+assert.deepEqual([...custom[ledAt(10)]],[0,0,0]);
+ids.get('#brush').value='#0000ff';ids.get('#lightKb').keyClick(10);
+ids.get('#layerAutoTarget').value='2';ids.get('#layerAutoTarget').onchange();
+ids.get('#brush').value='#fefefe';ids.get('#lightKb').keyClick(2);
+ids.get('#layerAutoTarget').value='1';ids.get('#layerAutoTarget').onchange();
+custom=runInNewContext("slotStudio.colors()",context);
+assert.deepEqual([...custom[ledAt(1)]],[255,0,0]);assert.deepEqual([...custom[ledAt(10)]],[0,0,255]);
+await press('layerAutoSave');
+assert.equal(manual.at(-1),'BANK SAVE 0 1 1000 1');
+const stored=runInNewContext("settings.slotCopies.L0.layers[1].profile.frames[0]",context);
+const slice=pos=>{const l=geom[ledAt(pos)],i=(l.index+(l.half==='R'?27:0))*6;return stored.slice(i,i+6)};
+assert.equal(slice(1),'ff0000');assert.equal(slice(10),'0000ff');
+assert.equal(ids.get('#bankFollow').checked,true);
+ids.get('#hotkeyChoices').children[0].onclick();
+assert.equal(ids.get('#layerAutoTarget').value,'32');
+assert.equal(ids.get('#paintScope').value,'32');
+ids.get('#brush').value='#aa5500';ids.get('#lightKb').keyClick(26);
+await press('layerAutoSave');
+assert.equal(manual.at(-1),'BANK SAVE 0 32 1000 1');
+runInNewContext("state.info.blayers='0001432100204321'+'ffff0000'.repeat(14);state.info.mods='1';refreshBank()",context);
+assert.equal(runInNewContext("slotStudio.shownLayer()",context),32);
+runInNewContext("state.info.mods='0';refreshBank()",context);
+assert.equal(runInNewContext("slotStudio.shownLayer()",context),0);
+await press('lightReadyTab');
+assert.equal(ids.get('#lightReadyPane').hidden,false);
+assert.equal(ids.get('#lightCustomPane').hidden,true);
+console.log('PASS: simple two-tab UI, direct brush, erase/undo, independent drafts, exact saved RGB, modifier record and return to normal');

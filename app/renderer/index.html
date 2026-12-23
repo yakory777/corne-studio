@@ -21,7 +21,7 @@
     <button class="nav-btn" data-tab="stats"><span>▤</span>Статистика</button>
     <button class="nav-btn" data-tab="firmware"><span>⇩</span>Прошивка</button>
     <button class="nav-btn" data-tab="debug"><span>⚙</span>Дебаг</button>
-    <div class="nav-foot" id="navFoot">v0.10.2</div>
+    <div class="nav-foot" id="navFoot">v0.10.3</div>
   </aside>
 
   <main>
@@ -135,9 +135,40 @@
 
     <!-- ============ ПОДСВЕТКА ============ -->
     <section class="tab" id="tab-lighting">
-      <div class="grid2">
-        <div class="card">
-          <h2>Свои режимы <span class="tag" id="splitStatus">поток с компьютера</span></h2>
+      <div class="lighting-switch" role="group" aria-label="Раздел подсветки">
+        <button class="btn lighting-view active" id="lightReadyTab" aria-pressed="true">Предустановленные режимы</button>
+        <button class="btn lighting-view" id="lightCustomTab" aria-pressed="false">Раскрась свой слой</button>
+      </div>
+      <div id="lightReadyPane">
+        <div class="card"><h2>Готовые эффекты <span class="tag" id="fxStatus">24 режима</span></h2>
+        <div class="row wrap">
+          <button class="btn" data-rgb="TOG">Вкл/выкл</button>
+          <button class="btn" data-rgb="EFR">◀ Эффект</button>
+          <button class="btn" data-rgb="EFF">Эффект ▶</button>
+          <button class="btn" data-rgb="SPD">Медленнее</button>
+          <button class="btn" data-rgb="SPI">Быстрее</button>
+        </div>
+        <div id="fxGallery"></div>
+        <p id="fxHint" class="hint">Для новых эффектов обновите обе половины.</p>
+        <div class="zmk-picker">
+          <div>
+            <div id="zmkWheel" role="group" aria-label="Палитра оттенков и насыщенности" tabindex="0" title="Выберите цвет мышью или стрелками"><i></i></div>
+            <div id="zmkPresets"></div>
+          </div>
+          <div>
+            <div class="row wrap">
+              <input id="zmkPicker" aria-label="Свой цвет" type="color" value="#ff0000">
+              <input id="zmkHex" class="mono" aria-label="Цвет HEX" maxlength="7" spellcheck="false" value="#FF0000">
+              <span class="tag" id="zmkValues"></span>
+            </div>
+            <label class="row">Яркость <input class="grow" type="range" id="hsbB" min="0" max="100" value="30"><output id="zmkLevel">30%</output></label>
+            <div class="row wrap"><button class="btn" id="zmkSolid">Залить одним цветом</button><span id="zmkState" class="muted" role="status"></span></div>
+          </div>
+        </div>
+        <p class="hint">Палитра задаёт базовый цвет. Многоцветные эффекты добавляют свои оттенки. Для точной заливки выберите «Залить одним цветом». Яркость задаётся отдельно.</p></div>
+        <details class="card light-more"><summary>Дополнительные эффекты с ПК</summary>
+          <p class="hint">Эти режимы работают, пока приложение подключено. Для автономной раскраски открой «Раскрась свой слой».</p>
+          <h2>Эффекты с ПК <span class="tag" id="splitStatus">поток с компьютера</span></h2>
           <div class="row">
             <select id="effSelect" class="grow"></select>
             <button class="btn" id="effSave">Сохранить как режим</button>
@@ -156,47 +187,61 @@
             <span class="muted" id="audioStat">эквалайзеру нужен звук Windows — разрешение спрашивать не нужно</span>
           </div>
           <div class="row">
-            <button class="btn primary" id="streamBtn">▶ Включить на клавиатуре</button>
+            <button class="btn primary" id="streamBtn">▶ Запустить с ПК</button>
             <span class="muted" id="streamStat"></span>
           </div>
+          <div id="pcLightKb" class="kb-wrap"></div>
           <div class="row wrap"><button class="btn" id="testSplit">Проверить обе половины</button></div>
           <div class="hint" id="testResult" role="status"></div>
           <p class="hint">По USB уходит до 25 кадров в секунду. Частота на второй половине зависит от связи BLE.
             Реактивные эффекты используют нажатия с обеих половин. После остановки потока вернётся выбранный на клавиатуре режим.</p>
-        </div>
-        <div class="card">
-          <div class="row wrap"><h2 style="margin:0">Предпросмотр</h2><span class="grow"></span>
-            <label class="check" title="При правке сразу запустить свой режим на клавиатуре"><input type="checkbox" id="livePaint" checked>Сразу на клавиатуру</label>
-            <button class="btn" id="pushPaint">Применить с ПК</button>
-          </div>
-          <div id="paintStatus" class="hint" role="status"></div>
+        </details>
+      </div>
+      <div id="lightCustomPane" hidden>
+        <div class="card layer-workspace">
+          <p class="hint layer-intro">Раскрась клавиши, которые должны загореться при удержании слоя или Ctrl.</p>
           <section class="slot-studio">
-            <div class="row wrap"><b>Память клавиатуры</b><span id="bankCapacity" class="tag"></span>
-              <span class="grow"></span><button class="btn" id="bankAdd">＋ Добавить слот</button></div>
+            <div class="layer-step"><div class="row wrap"><b>1. Выбери слот</b><span id="bankCapacity" class="tag"></span>
+              <span class="grow"></span><button class="btn" id="bankAdd">＋ Новый слот</button></div>
             <input id="bankSlot" type="hidden" value="0">
             <div id="bankCards" class="bank-cards"></div>
-            <div class="row wrap"><label>Слой записи <select id="bankScope" aria-label="Слой записи"></select></label><div id="bankLayerList" class="row wrap"></div></div>
-            <div class="hint" id="bankLayerStatus"></div>
-            <div class="layer-assist">
-              <div class="row wrap"><b>Подсветка при удержании слоя</b><span id="layerAutoCount"></span></div>
-              <div class="row wrap"><label>Слой <select id="layerAutoTarget"></select></label>
-              <label>Клавиши <select id="layerAutoKind"><option value="smart">Автоматически</option><option value="digits">Цифры</option><option value="symbols">Символы</option><option value="function">F1–F24</option><option value="nav">Навигация</option><option value="changed">Изменённые клавиши</option><option value="active">Все назначенные</option></select></label></div>
-              <div class="row wrap"><label>Цвет <input type="color" id="layerAutoColor" value="#28bfff"></label><label>Фон <input type="color" id="layerAutoBg" value="#000000"></label><label>Яркость <input type="range" id="layerAutoBright" min="1" max="100" value="40"></label></div>
-              <div class="row wrap"><button class="btn" id="layerAutoPreview">Предпросмотр</button><button class="btn primary" id="layerAutoSave">Записать и проверить</button></div>
-              <label><input type="checkbox" id="bankFollow"> Показывать активный слой клавиатуры</label>
-              <div class="hint" id="layerAutoStatus"></div>
+              <div class="row wrap"><input id="bankName" maxlength="36" placeholder="Название слота" aria-label="Название слота"><button class="btn" id="bankPlay">Включить слот</button></div>
             </div>
-            <div class="row wrap">
-              <input id="bankName" maxlength="36" placeholder="Название на этом ПК" aria-label="Название слота">
-              <button class="btn" id="bankRename">Переименовать</button>
-              <button class="btn" id="bankCopy">Копировать</button>
-              <button class="btn" id="bankDelete">Удалить слот</button>
+            <div class="layer-step">
+              <div class="row wrap"><b>2. Выбери слой</b><label>Слой <select id="layerAutoTarget"></select></label><span id="layerAutoCount" class="muted"></span></div>
+              <div id="bankLayerList" class="row wrap"></div>
+              <div class="row wrap"><span class="muted">Горячие клавиши</span><div id="hotkeyChoices" class="row wrap"></div></div>
+              <div class="hint" id="bankLayerStatus"></div>
+              <div class="row wrap brush-bar"><b>3. Раскрась клавиши</b><label>Цвет кисти <input type="color" value="#59ecff" id="brush"></label>
+                <label class="check"><input type="checkbox" id="erase"> Ластик</label><button class="btn" id="paintUndo">Отменить</button><button class="btn" id="paintClear">Очистить</button><span class="grow"></span><button class="btn primary" id="layerAutoSave">Записать слой и проверить</button></div>
+              <div class="row wrap" id="layerSwatches"></div>
+              <div id="lightKb" class="kb-wrap layer-keyboard"></div>
+              <div class="layer-actions">
+              <div class="row wrap"><label class="check"><input type="checkbox" id="bankFollow"> Показывать активный слой</label></div>
+              <div id="layerAutoStatus" class="hint"></div><div class="hint" role="status" id="bankStatus"></div>
+              <div id="paintStatus" class="hint" role="status"></div>
             </div>
-            <div class="row wrap">
+              <details class="light-more"><summary>Группы клавиш и нижняя подсветка</summary>
+              <div id="zones" class="row wrap"></div>
+          <div class="row wrap"><span class="muted">Снизу</span><div id="underPaint"></div></div></details>
+              <details class="light-more"><summary>Автоматическая раскраска и шаблоны</summary>
+                <div class="row wrap"><label>Клавиши <select id="layerAutoKind"><option value="manual">Вручную</option><option value="smart">Автоматически</option><option value="digits">Цифры</option><option value="symbols">Символы</option><option value="function">F1–F24</option><option value="nav">Навигация</option><option value="changed">Изменённые клавиши</option><option value="active">Все назначенные</option></select></label>
+                <label>Цвет <input type="color" id="layerAutoColor" value="#28bfff"></label><label>Фон <input type="color" id="layerAutoBg" value="#000000"></label><label>Яркость <input type="range" id="layerAutoBright" min="1" max="100" value="40"></label>
+                <button class="btn" id="layerAutoPreview">Создать раскраску</button></div>
+                <p class="hint">Создаёт новый рисунок выбранного слоя или горячих клавиш. После этого можно вручную изменить любые клавиши.</p>
+              </details>
+              <details class="light-more"><summary>Палитры и градиенты</summary><div class="row"><b>Палитры</b><span class="grow"></span><select id="paintPattern"><option value="horizontal">Градиент</option><option value="sides">Половины</option><option value="rows">Ряды</option><option value="pulse">Чередование</option></select></div>
+          <div id="paints"></div>
+          <div class="row wrap"><input type="color" id="paint1" value="#0025ee" title="Первый цвет"><input type="color" id="paint2" value="#b213ff" title="Второй цвет"><input type="color" id="paint3" value="#ff7a00" title="Третий цвет"><button class="btn" id="paintCustom">Своя палитра</button></div></details>
+            </div>
+            <details class="light-more"><summary>Дополнительно: анимации, OLED и управление слотами</summary>
+              <div class="row wrap"><button class="btn" id="bankRename">Переименовать</button><button class="btn" id="bankCopy">Копировать</button><button class="btn" id="bankDelete">Удалить слот</button></div>
+              <div class="row wrap"><label>Слой записи <select id="bankScope" aria-label="Слой записи"></select></label></div>
+              <div class="row wrap">
               <label>Подсветка <select id="bankMode">
-                <option value="auto">Эффект из предпросмотра</option>
+                <option value="auto">Текущий эффект с ПК</option>
                 <option value="still">Снимок</option>
-                <option value="movie">Своя анимация</option>
+                <option value="movie">Рисунок / своя анимация</option>
                 <option value="none">Не менять · только OLED</option>
               </select></label>
               <button class="btn" id="movieCreate">＋ Анимация</button>
@@ -222,59 +267,18 @@
               <div class="row wrap"><button class="btn" id="stopPanels">Остановить OLED на платах</button>
                 <span class="muted">8 кадров · 64 × 16 · монохром</span></div>
             </details>
-            <div class="row wrap">
-              <button class="btn primary" id="bankSave">Записать в клавиатуру</button>
-              <button class="btn" id="bankPlay">Включить слот</button>
-              <button class="btn" id="librarySave">В библиотеку ПК</button>
-            </div>
-            <details><summary>Библиотека ПК <span class="tag" id="librarySize"></span></summary>
+              <div class="row wrap"><button class="btn primary" id="bankSave">Записать в клавиатуру</button><button class="btn" id="librarySave">В библиотеку ПК</button></div>
+              <details><summary>Библиотека ПК <span class="tag" id="librarySize"></span></summary>
               <div id="libraryCards" class="bank-cards"></div>
               <button class="btn" id="libraryDelete" disabled>Удалить из библиотеки</button>
             </details>
-            <div class="hint" id="bankHint"></div>
-            <div class="hint" role="status" id="bankStatus"></div>
+              <div class="hint" id="bankHint"></div>
+              <div class="row wrap"><label class="check"><input type="checkbox" id="livePaint"> Временно отправлять раскраску с ПК</label><button class="btn" id="pushPaint">Применить с ПК</button></div>
+              <div hidden><div class="row wrap"><label class="check"><input id="paintOn" type="checkbox">Цвет по клавишам</label>
+          <select id="paintScope"></select><span id="paintCount" class="tag"></span></div><select id="paintMotion"><option value="fixed">Статика</option><option value="blend">Поверх эффекта</option><option value="breathe">Дыхание</option><option value="touch">По нажатию</option></select></div>
+            </details>
           </section>
-          <div id="lightKb" class="kb-wrap"></div>
-          <div class="row wrap"><label class="check"><input id="paintOn" type="checkbox">Цвет по клавишам</label>
-          <select id="paintScope"></select><span id="paintCount" class="tag"></span></div>
-          <div class="row wrap"><input type="color" value="#59ecff" id="brush" title="Цвет кисти">
-          <label class="check"><input type="checkbox" id="erase">Ластик</label>
-          <select id="paintMotion"><option value="fixed">Заливка</option><option value="blend">Поверх эффекта</option><option value="breathe">Дыхание</option><option value="touch">При нажатии</option></select>
-          <button class="btn" id="paintUndo">↶</button><button class="btn" id="paintClear">Очистить</button></div>
-          <div id="zones" class="row wrap"></div>
-          <div class="row wrap"><span class="muted">Снизу</span><div id="underPaint"></div></div>
-          <div class="row"><b>Палитры</b><span class="grow"></span><select id="paintPattern"><option value="horizontal">Градиент</option><option value="sides">Половины</option><option value="rows">Ряды</option><option value="pulse">Чередование</option></select></div>
-          <div id="paints"></div>
-          <div class="row wrap"><input type="color" id="paint1" value="#0025ee" title="Первый цвет"><input type="color" id="paint2" value="#b213ff" title="Второй цвет"><input type="color" id="paint3" value="#ff7a00" title="Третий цвет"><button class="btn" id="paintCustom">Своя палитра</button></div><p class="hint">Нажмите на клавишу или зону, чтобы окрасить её. Ластик открывает нижний цвет. Сохраните результат в слот для работы без компьютера.</p>
         </div>
-      </div>
-      <div class="card">
-        <h2>Встроенная подсветка ZMK <span class="tag" id="fxStatus">24 режима</span></h2>
-        <div class="row wrap">
-          <button class="btn" data-rgb="TOG">Вкл/выкл</button>
-          <button class="btn" data-rgb="EFR">◀ Эффект</button>
-          <button class="btn" data-rgb="EFF">Эффект ▶</button>
-          <button class="btn" data-rgb="SPD">Медленнее</button>
-          <button class="btn" data-rgb="SPI">Быстрее</button>
-        </div>
-        <div id="fxGallery"></div>
-        <p id="fxHint" class="hint">Для новых эффектов обновите обе половины.</p>
-        <div class="zmk-picker">
-          <div>
-            <div id="zmkWheel" role="group" aria-label="Палитра оттенков и насыщенности" tabindex="0" title="Выберите цвет мышью или стрелками"><i></i></div>
-            <div id="zmkPresets"></div>
-          </div>
-          <div>
-            <div class="row wrap">
-              <input id="zmkPicker" aria-label="Свой цвет" type="color" value="#ff0000">
-              <input id="zmkHex" class="mono" aria-label="Цвет HEX" maxlength="7" spellcheck="false" value="#FF0000">
-              <span class="tag" id="zmkValues"></span>
-            </div>
-            <label class="row">Яркость <input class="grow" type="range" id="hsbB" min="0" max="100" value="30"><output id="zmkLevel">30%</output></label>
-            <div class="row wrap"><button class="btn" id="zmkSolid">Залить одним цветом</button><span id="zmkState" class="muted" role="status"></span></div>
-          </div>
-        </div>
-        <p class="hint">Палитра задаёт базовый цвет. Многоцветные эффекты добавляют свои оттенки. Для точной заливки выберите «Залить одним цветом». Яркость задаётся отдельно.</p>
       </div>
     </section>
 

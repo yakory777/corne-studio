@@ -71,6 +71,18 @@ int main(void) {
     memcpy(&layers[1],&l,sizeof(layers[1]));
     assert(bank_pick(slots,layers,1,3)==BANK_SLOTS+1);
     assert(bank_pick(slots,layers,2,3)==BANK_SLOTS);
+    l.version=(2<<4)|4;
+    l.layer=BANK_CTRL;
+    bank_set(l.crc,bank_crc(&l));
+    assert(bank_valid(&l,bank_size(&l)));
+    transfer(&l,false);
+    memcpy(&layers[2],&l,sizeof(layers[2]));
+    assert(bank_pick_mod(slots,layers,2,3,0x01)==BANK_SLOTS+2);
+    assert(bank_pick_mod(slots,layers,2,3,0x10)==BANK_SLOTS+2);
+    assert(bank_pick_mod(slots,layers,2,3,0x00)==BANK_SLOTS);
+    assert(bank_pick_mod(slots,layers,1,3,0x01)==BANK_SLOTS+1);
+    l.layer=BANK_TRIGGER_LIMIT;bank_set(l.crc,bank_crc(&l));
+    assert(!bank_valid(&l,bank_size(&l)));
     slots[2].count=slots[0].count=0;
     assert(bank_pick(slots,layers,2,3)==BANK_SLOTS);
     assert(bank_pick(slots,layers,2,0)==-1);
