@@ -71,5 +71,27 @@
                               &trans   &trans   &trans   &kp C_PP &trans   &trans
             >;
         };
+
+        cs_layer_4 {
+            display-name = "КОМПАС / CAD";
+            bindings = <
+   &trans    &kp LC(N) &kp LC(O) &kp LC(S) &kp LC(P) &trans    &trans    &trans    &kp UP    &trans    &trans    &trans
+   &trans    &kp LC(Z) &kp LC(Y) &kp LC(C) &kp LC(V) &kp DEL   &trans    &kp LEFT  &kp DOWN  &kp RIGHT &trans    &trans
+   &trans    &trans    &trans    &trans    &trans    &trans    &trans    &kp ESC   &kp RET   &kp F5    &trans    &trans
+                                 &trans    &trans    &trans    &trans    &trans    &trans
+            >;
+        };
+    };
+};
+
+/ {
+    combos {
+        compatible = "zmk,combos";
+
+        cs_combo_1 {
+            timeout-ms = <50>;
+            key-positions = <0 12 24>;
+            bindings = <&kp PSCRN>;
+        };
     };
 };
