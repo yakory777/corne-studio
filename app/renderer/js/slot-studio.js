@@ -1,7 +1,8 @@
+import {layerPositions,layerProfile} from './layer-light.js';
 import {readSlots,slotMeta,layerEntries,writeBank,bankErrors} from './bank.js';
 import {blank,frameColors,paintMovie,clipPreset,panelPreset,drawPanel,decodePanel,thumbnail,toDevice} from './slot-media.js';
 
-export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint,capture,live,busy,prepare,release,disableScreens,visible}) {
+export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint,capture,live,busy,prepare,release,disableScreens,visible,layers=()=>[],activeLayer=()=>0,followChanged=()=>{}}) {
   const button=id=>$('#'+id);
   const el=(tag,label)=>{const v=document.createElement(tag);if(label)v.textContent=label;return v;};
   const action=(title,fn)=>{const b=el('button',title);b.className='btn';b.onclick=fn;return b;};
@@ -35,6 +36,56 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
   let clip={frames:[blank],period:2000,hold:false},cursor=0,running=false,started=0;
   let panels=[null,null],libraryIndex=-1,previous='',lastInfo='',pending=false;
   const undo=[],panelUI=[],drafts=new Set();
+  let following=false,autoSignature='';
+  function setFollow(on){
+    on=!!on;if(on!==following){following=on;followChanged(on);}
+    $('#bankFollow').checked=on;
+  }
+  function refreshAuto(){
+    const list=layers(),sel=$('#layerAutoTarget'),sig=JSON.stringify(list);
+    if(sig!==autoSignature){
+      const prev=sel.value;autoSignature=sig;
+      sel.replaceChildren(...list.map((l,i)=>new Option(l.name||'Слой '+i,String(i))));
+      sel.value=list[Number(prev)]&&prev!==''?prev:String(list.length>1?1:0);
+    }
+    let count=0;
+    try{count=layerPositions(list,Number(sel.value),$('#layerAutoKind').value||'smart').positions.size;}catch{}
+    $('#layerAutoCount').textContent=count+' клавиш';
+    $('#layerAutoPreview').disabled=pending||!count;
+    $('#layerAutoSave').disabled=pending||!count||!link.connected||!layerEntries(info());
+    const i=info(),l=activeLayer();
+    const cached=layerCache(Number(i.slot),l)?.profile||entry(Number(i.slot))?.profile;
+    const hasPreview=!!cached&&!cached.only&&(cached.layer===255||cached.layer===l);
+    $('#layerAutoStatus').textContent=following?
+      'Активный слой: '+(list[l]?.name||l)+' · '+(+i.slot>=0?'слот '+(+i.slot+1):'слот не включён')+
+      (i.bankrec!==undefined?' · запись '+i.bankrec:'')+(i.host_led==='1'?' · поток ПК ещё активен':' · управление прошивкой')+(hasPreview?'':' · нет локальной копии кадра'):
+      'Выбери слой и цвет. При удержании клавиши включится его профиль, при отпускании — общий фон.';
+  }
+  function createAuto(){
+    const index=Number($('#layerAutoTarget').value);
+    const {profile,positions}=layerProfile({layers:layers(),leds,index,kind:$('#layerAutoKind').value||'smart',
+      color:$('#layerAutoColor').value,background:$('#layerAutoBg').value,brightness:$('#layerAutoBright').value});
+    setFollow(false);paint.setScope(index);mark();clip=profile;cursor=0;running=false;started=performance.now();
+    $('#bankMode').value='movie';drawFrames();refresh();status('Готово: '+positions.size+' клавиш. Запиши профиль в слот.');
+  }
+  $('#layerAutoTarget').onchange=refreshAuto;$('#layerAutoKind').onchange=refreshAuto;
+  $('#layerAutoPreview').onclick=()=>{try{createAuto();}catch(e){error(e);}};
+  $('#layerAutoSave').onclick=async()=>{try{
+    const slots=readSlots(info()),i=selected();
+    // Новый слот получает общий фон до переключения редактора на целевой слой.
+    const base=(slots?.[i]===-1||(slots?.[i]===255&&metadata(i)?.count===0))?{...capture('auto','all'),layer:255,panels:[null,null],only:false,name:title()||'Слот '+(i+1)}:null;
+    createAuto();await run('save',base);
+  }catch(e){error(e);}};
+  $('#bankFollow').onchange=async e=>{
+    if(pending)return;
+    const on=e.target.checked;setFollow(on);
+    if(on&&link.connected){pending=true;try{await prepare();}catch(err){setFollow(false);error(err);}finally{pending=false;release();link.write('INFO');}}
+    refresh();
+  };
+  function followColors(){
+    const i=Number(info().slot),l=activeLayer(),p=layerCache(i,l)?.profile||entry(i)?.profile;
+    return p&&!p.only&&(p.layer===255||p.layer===l)?frameColors(p,leds,performance.now(),-1):frameColors({frames:[blank],period:1000},leds,0,0);
+  }
   function card(name,desc,data,active,fn){
     const b=action('',fn);b.className='bank-card';b.setAttribute('aria-pressed',String(active));b.title=name+' · '+desc;
     if(data){const cv=el('canvas');thumbnail(cv,data,leds);b.append(cv);}
@@ -113,7 +164,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
       'Слот '+(selected()+1)+' · '+label(scope())+
       '. Запись меняет только выбранный слой. «Все слои» задаёт общий фон, OLED и не удаляет отдельные слои.';
     showCards(force===true);
-    drawLayerList();
+    drawLayerList();refreshAuto();
   }
   function drawLayerList(){
     const list=$('#bankLayerList');
@@ -142,6 +193,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
       'Для независимых слоёв в одном слоте нужна прошивка 0.8.1 на обеих платах.';
   }
   function selectLayer(){
+    setFollow(false);
     const i=selected(),layer=scope();
     const cached=layer===255?entry(i):layerCache(i,layer);
     if(cached?.profile && (cached.profile.layer===layer)){
@@ -188,6 +240,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     $('#movieFrames').replaceChildren(...clip.frames.map((f,i)=>card(String(i+1),'',{frames:[f]},cursor===i,()=>{cursor=i;changed();})));
   }
   function changed(play=false){
+    setFollow(false);
     running=play;started=performance.now();
     drawFrames();refresh();live();
   }
@@ -262,6 +315,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     return structuredClone({...data,layer,panels:layer===255?panels:[null,null],only,name:title()||('Проект '+(clips.length+1))});
   }
   function load(v){
+    setFollow(false);
     const p=structuredClone(v);
     $('#bankName').value=p.name;
     $('#bankMode').value=p.only?'none':'movie';
@@ -288,7 +342,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
   };
   $('#bankAdd').onclick=()=>draft();
   $('#bankCopy').onclick=()=>draft(true);
-  async function run(op){
+  async function run(op,base=null){
     const slots=readSlots(info()),i=selected(),k=key(i);
     if(!slots||pending||!link.connected||!Number.isInteger(i)||i<0||i>=slots.length)return;
     try {
@@ -318,6 +372,10 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
         await link.request('BANK STOP');status('Автономные анимации OLED остановлены.');
       }else{
         if(op==='save'){
+          if(base){
+            const crc=await writeBank(link,i,toDevice(base,leds,main(),cal()),status,slots.length);
+            memory[k]={...memory[k],name:base.name,profile:base,crc};await persist();
+          }
           const crc=await writeBank(link,i,wire,status,slots.length);
           const prev=memory[k]||{};
           if(profile.layer===255)memory[k]={...prev,name:profile.name,profile,crc};
@@ -325,6 +383,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
           await persist();
         }else await link.request('BANK PLAY '+i);
         if(mask&3)disableScreens(mask);
+        if(!(mask&4))setFollow(true);
         status((op==='save'?'Обе платы подтвердили запись':'Включена память')+' · слот '+(i+1)+
           ((mask&4)?' · только OLED':(profile?.layer??slots[i])!==255?' · на слое '+(profile?.layer??slots[i]):''));
       }
@@ -340,6 +399,6 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
   $('#paintScope').addEventListener('change',selectLayer);
   $('#bankScope').onchange=e=>{paint.setScope(e.target.value==='all'?255:Number(e.target.value));selectLayer();live();};
   drawFrames();drawPanels();drawLibrary();refresh();
-  return {refresh,displayOnly,painter:()=>movieOn()?painter:null,
-    colors:()=>movieOn()?frameColors(clip,leds,performance.now()-started,running?-1:cursor):null};
+  return {refresh,displayOnly,following:()=>following,setFollow,painter:()=>movieOn()?painter:null,
+    colors:()=>following?followColors():movieOn()?frameColors(clip,leds,performance.now()-started,running?-1:cursor):null};
 }

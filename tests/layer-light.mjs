@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {layerProfile,bindingKind,layerPositions} from '../app/renderer/js/layer-light.js';
+import {buildLeds} from '../app/renderer/js/layout.js';
+import {colorAt} from '../app/renderer/js/slot-media.js';
+import {DEFAULT_LAYERS} from '../app/renderer/js/default-keymap.js';
+const leds=buildLeds();
+const layers=[...DEFAULT_LAYERS,{name:'F1-F12',bindings:Array.from({length:42},(_,i)=>i<12?'&kp F'+(i+1):'&trans')}];
+const {profile,positions}=layerProfile({layers,leds,index:1,kind:'digits',color:'#ffffff',background:'#000000',brightness:40});
+assert.equal(positions.size,10);
+assert.equal(profile.frames[0].length,324);
+for(const led of leds)assert.deepEqual(colorAt(profile.frames[0],led),positions.has(led.pos)?[102,102,102]:[0,0,0]);
+assert.equal(layerPositions(layers,3,'smart').positions.size,12);
+assert.equal(bindingKind('&trans'),'inactive');assert.equal(bindingKind('&kp LS(N1)'),'symbols');
+assert.equal(bindingKind('&kp KP_N0'),'digits');assert.equal(bindingKind('&kp F24'),'function');
+assert.equal(bindingKind('&kp LEFT'),'nav');assert.equal(bindingKind('&mt LCTRL N1'),'digits');
+console.log('PASS: NUMBER 10 digits, both LED halves, F1–F12 and binding categories');

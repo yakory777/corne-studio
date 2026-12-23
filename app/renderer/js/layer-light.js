@@ -1,0 +1,48 @@
+import {encodeFrame} from './split-rgb.js';
+import {hexToRgb} from './effects.js';
+const normalized=s=>String(s||'').trim().replace(/\s+/g,' ');
+const symbols=new Set('EXCL EXCLAMATION AT HASH POUND DLLR DOLLAR PRCNT PERCENT CARET AMPS AMPERSAND ASTRK ASTERISK LPAR RPAR LEFT_PARENTHESIS RIGHT_PARENTHESIS MINUS EQUAL LBKT RBKT LBRC RBRC LEFT_BRACKET RIGHT_BRACKET LEFT_BRACE RIGHT_BRACE BSLH BACKSLASH GRAVE TILDE UNDER UNDERSCORE PLUS PIPE COLON SEMI SEMICOLON SQT SINGLE_QUOTE DQT DOUBLE_QUOTE COMMA DOT PERIOD FSLH SLASH QMARK QUESTION LESS GREATER LT GT KP_PLUS KP_MINUS KP_MULTIPLY KP_DIVIDE KP_DOT KP_EQUAL'.split(' '));
+export function bindingKind(binding) {
+  const b=normalized(binding);
+  if(!b || b==='&trans' || b==='&none')return 'inactive';
+  const m=/^&kp\s+(.+)$/.exec(b) || /^&(?:mt|lt)\s+\S+\s+(.+)$/.exec(b);
+  if(!m)return 'other';
+  const code=m[1].toUpperCase();
+  if(/^(?:N|NUMBER_|KP_N|KP_NUMBER_|KP_)[0-9]$/.test(code))return 'digits';
+  if(/^F(?:[1-9]|1\d|2[0-4])$/.test(code))return 'function';
+  if(symbols.has(code)||/^(?:LS|RS)\((?:N[0-9]|NUMBER_[0-9]|MINUS|EQUAL|LBKT|RBKT|BSLH|GRAVE|SEMI|SQT|COMMA|DOT|FSLH)\)$/.test(code))return 'symbols';
+  if(/^(?:LEFT|RIGHT|UP|DOWN|HOME|END|PG_UP|PG_DN|PAGE_UP|PAGE_DOWN|INS|INSERT|DEL|DELETE)$/.test(code))return 'nav';
+  return 'other';
+}
+export function smartKind(layer) {
+  const name=String(layer?.name||'').toUpperCase();
+  if(/NUMBER|NUMPAD|ЦИФР/.test(name))return 'digits';
+  if(/SYMBOL|СИМВОЛ/.test(name))return 'symbols';
+  if(/\bF1\b|FUNCTION|ФУНКЦ/.test(name))return 'function';
+  const kinds=(layer?.bindings||[]).map(bindingKind);
+  for(const kind of ['digits','symbols','function','nav'])
+    if(kinds.filter(x=>x===kind).length>=6)return kind;
+  return 'changed';
+}
+export function layerPositions(layers,index,kind='smart') {
+  const layer=layers[index];
+  if(!layer?.bindings)throw Error('Открой актуальную раскладку и выбери слой');
+  const resolved=kind==='smart'?smartKind(layer):kind;
+  const positions=new Set();
+  layer.bindings.forEach((b,pos)=>{
+    const type=bindingKind(b);
+    if(type==='inactive')return;
+    if(resolved==='active'||(resolved==='changed'&&normalized(b)!==normalized(layers[0]?.bindings?.[pos]))||type===resolved)positions.add(pos);
+  });
+  return {positions,kind:resolved};
+}
+export function layerProfile({layers,leds,index,kind='smart',color='#28bfff',background='#000000',brightness=40}) {
+  if(!Number.isInteger(index)||index<0||index>=32)throw Error('Выбери конкретный слой');
+  const {positions,kind:resolved}=layerPositions(layers,index,kind);
+  if(!positions.size)throw Error('На выбранном слое нет таких клавиш. Измени фильтр или загрузи актуальную раскладку.');
+  if(!/^#[\da-f]{6}$/i.test(color)||!/^#[\da-f]{6}$/i.test(background))throw Error('Проверь цвета');
+  const scale=Math.min(100,Math.max(1,Number(brightness)||40))/100;
+  const fg=hexToRgb(color).map(v=>v*scale),bg=hexToRgb(background).map(v=>v*scale);
+  const frames=[encodeFrame(leds,leds.map(l=>positions.has(l.pos)?fg:bg),'L',{r:1,g:1,b:1},true)];
+  return {profile:{frames,period:1000,hold:false,layer:index,panels:[null,null],only:false},positions,kind:resolved};
+}

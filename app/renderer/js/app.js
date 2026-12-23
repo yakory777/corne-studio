@@ -478,12 +478,14 @@ function onLayer(line) {
   const before = state.layer;
   setActiveLayer(Math.max(0, ...state.activeLayers));
   if (designer && state.layer !== before) designer.trigger('layer');
+  if(state.layer!==before&&slotStudio?.following()&&link.connected)link.write('INFO');
 }
 
 function setActiveLayer(l) {
   if (l === state.layer) return;
   state.layer = l;
   paint?.update();
+  if(slotStudio?.following()){applyLabels(kbs.light,l);slotStudio.refresh();}
   applyLabels(kbs.overview, l);
   applyLabels(kbs.debug, l);
   renderLayerTabs();
@@ -705,14 +707,17 @@ function setupSlots(){
   slotStudio=initSlots({$,leds,settings,saveSettings,info:()=>state.info,link,main:MH,paint,
     visible:()=>currentTab==='lighting',
     cal:()=>tools?.calib||{r:1,g:1,b:1},
-    capture:mode=>captureBank({id:effectOf(light.id),params:light.params,leds,main:'L',
-      cal:{r:1,g:1,b:1},scope:$('#paintScope').value,mode,
+    layers:getLayers,activeLayer:()=>state.layer,
+    followChanged:on=>applyLabels(kbs.light,on||$('#paintScope').value==='all'?state.layer:Number($('#paintScope').value)),
+    capture:(mode,scope=$('#paintScope').value)=>captureBank({id:effectOf(light.id),params:light.params,leds,main:'L',
+      cal:{r:1,g:1,b:1},scope,mode,
       context:{pressed:state.pressed,presses:state.presses,layer:state.layer,audio},now:performance.now()/1000}),
     live:()=>{if($('#bankMode').value!=='none')liveEdit();},
     prepare:async()=>{
       bankBusy=true;
       stopWalk();palette?.cancel();stopStream(false);
       await link.request('LED FW');
+      $('#livePaint').checked=false;saveSettings({livePaint:false});
     },
     release:()=>{bankBusy=false;},
     disableScreens:mask=>{
@@ -729,7 +734,7 @@ function computeFrame(forDevice = false) {
   const ctx = { presses: state.presses, pressed: state.pressed, layer, audio };
   const now = performance.now();
   for (const [id, o] of overlays) if (o.until && now > o.until) overlays.delete(id);
-  const list = [...overlays.values()].sort((a, b) => a.prio - b.prio);
+  const list = slotStudio?.following() ? [] : [...overlays.values()].sort((a, b) => a.prio - b.prio);
   const baseOn = !forDevice || streaming;
   const animation=baseOn && slotStudio?.colors();
   return leds.map((l,i) => {
@@ -763,7 +768,7 @@ function previewLoop() {
 
 // Один таймер на всё: включает ручной режим, когда есть что показывать, и отдаёт подсветку прошивке, когда нечего
 setInterval(async () => {
-  const want = !bankBusy && link.connected && !!state.info.fw && (streaming || (overlays.size > 0 && currentTab !== 'debug')) && !walkTimer;
+  const want = !bankBusy && !slotStudio?.following() && link.connected && !!state.info.fw && (streaming || (overlays.size > 0 && currentTab !== 'debug')) && !walkTimer;
   if (!want) {
     if (hostMode) {
       hostMode = false;
@@ -801,6 +806,7 @@ function previewStatus(){
   el.textContent=!link.connected?'Только макет · подключите главную половину по USB':
     bankBusy?'Идёт запись профиля…':
     slotStudio?.displayOnly()?'Только OLED · подсветка останется прежней':
+    !streaming && slotStudio?.following()?'Автономная подсветка · активный слой '+state.layer:
     !streaming && +i.fx>=24?'Макет · на клавиатуре '+$('#fxStatus').textContent:
     !streaming?'Только макет · «Применить с ПК» запускает временный поток':
     !hostMode?'Подключаю подсветку…':state.info.split_rgb!=='1'?'Прошивка принимает кадры только для главной платы':
@@ -810,7 +816,7 @@ function previewStatus(){
     (demo?'Демо':'Поток с ПК')+' · '+(currentTab==='lighting'?$('#paintScope').selectedOptions[0]?.textContent:'Активный слой');
 }
 function liveEdit(){
-  if(slotStudio?.displayOnly())return;
+  if(slotStudio?.displayOnly()||slotStudio?.following())return;
   if(testTimer!==null)endSplitTest();
   if($('#livePaint').checked && link.connected && !streaming && currentTab==='lighting')startStream();
   previewStatus();
@@ -819,6 +825,7 @@ async function startStream() {
   if(bankBusy)return;
   if(slotStudio?.displayOnly())return toast('Для OLED используй «Записать в клавиатуру».');
   if (!requireLink()) return;
+  slotStudio?.setFollow(false);
   endSplitTest();
   palette?.cancel();
   stopWalk();
@@ -1478,6 +1485,7 @@ async function init() {
   };
   $('#livePaint').checked=settings.livePaint!==false;
   $('#livePaint').onchange=e=>{
+    if(e.target.checked)slotStudio?.setFollow(false);
     saveSettings({livePaint:e.target.checked});
     if(e.target.checked)liveEdit();else stopStream();
   };

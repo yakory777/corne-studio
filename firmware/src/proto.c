@@ -50,7 +50,7 @@
 
 LOG_MODULE_REGISTER(corne_tool, CONFIG_ZMK_LOG_LEVEL);
 
-#define CT_VERSION "0.8.1"
+#define CT_VERSION "0.8.2"
 #if CT_IS_CENTRAL && IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_BT) && IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
 #include "split_rgb.h"
 #include "bank.h"
@@ -387,8 +387,8 @@ static int rgb_invoke(uint32_t cmd, uint32_t param) {
 #include "fx_control.inc"
 #if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
 #include "bank_control.inc"
-#define BANK_INFO_FMT "bank=%s slot=%d "
-#define BANK_INFO_ARGS bank_list(),fx.mode>=FX_COUNT?(int)fx.mode-FX_COUNT:-1,
+#define BANK_INFO_FMT "bank=%s slot=%d bankrec=%d "
+#define BANK_INFO_ARGS bank_list(),fx.mode>=FX_COUNT?(int)fx.mode-FX_COUNT:-1,bank_current(),
 #else
 #define BANK_INFO_FMT ""
 #define BANK_INFO_ARGS
@@ -678,6 +678,10 @@ static void watchdog_cb(struct k_work *work) {
 /* ------------------------------------------------------------------ */
 
 static int ct_listener(const zmk_event_t *eh) {
+#if CT_IS_CENTRAL && CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
+    if (as_zmk_layer_state_changed(eh) && fx.mode>=FX_COUNT && fx.enabled && !host_led_mode)
+        k_work_reschedule(&fx_work,K_NO_WAIT);
+#endif
     if (!keys_stream) {
         return ZMK_EV_EVENT_BUBBLE;
     }

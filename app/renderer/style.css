@@ -288,3 +288,5 @@ svg.kb { width: 100%; height: auto; display: block; user-select: none; }
 .slot-oled canvas { background:#080e19;width:128px;height:32px;image-rendering:pixelated }
 #bankStatus:not(:empty) { border-left:2px solid var(--accent); padding-left:9px; color:var(--text) }
 #bankStatus[data-error=true] { border-color:#ff8878; color:#ffb8ad }
+
+.layer-assist{display:grid;gap:8px;padding:12px;border:1px solid var(--border,#414551);border-radius:8px;margin:10px 0}.layer-assist label{display:inline-flex;align-items:center;gap:6px}.layer-assist input[type=color]{width:32px;height:26px;padding:1px}.layer-assist input[type=range]{width:92px}

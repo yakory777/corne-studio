@@ -144,3 +144,24 @@ assert.equal(variants[2].profile.layer,2);
 assert.notDeepEqual(variants[1].profile.frames,variants[2].profile.frames);
 assert.ok(ids.get('#bankLayerList').children.length>=3);
 console.log('PASS: saving two distinct layers into one logical slot preserves both copies and OLED');
+
+const auto=[];context.trackAuto=c=>auto.push(c);
+runInNewContext(`
+state.info={side:'left',fw:'0.8.2',bank:Array(16).fill(-1).join(','),bmeta:'000000'.repeat(16),blayers:'ffff0000'.repeat(16)};
+link.request=async cmd=>{trackAuto(cmd);return cmd.startsWith('BANK SAVE')?'OK BANK SAVE 0 1234':'OK BANK';};
+refreshBank();
+`,context);
+ids.get('#bankSlot').value='0';
+ids.get('#layerAutoTarget').value='1';
+ids.get('#layerAutoKind').value='digits';
+ids.get('#layerAutoColor').value='#28bfff';
+ids.get('#layerAutoBg').value='#000000';
+ids.get('#layerAutoBright').value='40';
+await press('layerAutoSave');
+assert.equal(auto[0],'LED FW',ids.get('#bankStatus').textContent);
+assert.equal(auto.filter(c=>c.startsWith('BANK SAVE')).length,2);
+assert.match(auto.find(c=>c.startsWith('BANK SAVE')), /^BANK SAVE 0 255 /);
+assert.equal(auto.at(-1),'BANK SAVE 0 1 1000 1');
+assert.equal(ids.get('#bankFollow').checked,true);
+assert.equal(ids.get('#livePaint').checked,false);
+console.log('PASS: auto NUMBER profile saves base and overlay in same slot and returns control to firmware');

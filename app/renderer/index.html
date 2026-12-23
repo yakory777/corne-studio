@@ -21,7 +21,7 @@
     <button class="nav-btn" data-tab="stats"><span>▤</span>Статистика</button>
     <button class="nav-btn" data-tab="firmware"><span>⇩</span>Прошивка</button>
     <button class="nav-btn" data-tab="debug"><span>⚙</span>Дебаг</button>
-    <div class="nav-foot" id="navFoot">v0.10.1</div>
+    <div class="nav-foot" id="navFoot">v0.10.2</div>
   </aside>
 
   <main>
@@ -177,6 +177,15 @@
             <div id="bankCards" class="bank-cards"></div>
             <div class="row wrap"><label>Слой записи <select id="bankScope" aria-label="Слой записи"></select></label><div id="bankLayerList" class="row wrap"></div></div>
             <div class="hint" id="bankLayerStatus"></div>
+            <div class="layer-assist">
+              <div class="row wrap"><b>Подсветка при удержании слоя</b><span id="layerAutoCount"></span></div>
+              <div class="row wrap"><label>Слой <select id="layerAutoTarget"></select></label>
+              <label>Клавиши <select id="layerAutoKind"><option value="smart">Автоматически</option><option value="digits">Цифры</option><option value="symbols">Символы</option><option value="function">F1–F24</option><option value="nav">Навигация</option><option value="changed">Изменённые клавиши</option><option value="active">Все назначенные</option></select></label></div>
+              <div class="row wrap"><label>Цвет <input type="color" id="layerAutoColor" value="#28bfff"></label><label>Фон <input type="color" id="layerAutoBg" value="#000000"></label><label>Яркость <input type="range" id="layerAutoBright" min="1" max="100" value="40"></label></div>
+              <div class="row wrap"><button class="btn" id="layerAutoPreview">Предпросмотр</button><button class="btn primary" id="layerAutoSave">Записать и проверить</button></div>
+              <label><input type="checkbox" id="bankFollow"> Показывать активный слой клавиатуры</label>
+              <div class="hint" id="layerAutoStatus"></div>
+            </div>
             <div class="row wrap">
               <input id="bankName" maxlength="36" placeholder="Название на этом ПК" aria-label="Название слота">
               <button class="btn" id="bankRename">Переименовать</button>
