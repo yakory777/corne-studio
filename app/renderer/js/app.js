@@ -724,7 +724,8 @@ function setupSlots(){
 
 function computeFrame(forDevice = false) {
   const t = performance.now() / 1000;
-  const layer=currentTab==='lighting' ? (paint?.scope()??state.layer) : state.layer;
+  const general=currentTab==='lighting' && $('#paintScope').value==='all';
+  const layer=general?0:currentTab==='lighting' ? (paint?.scope()??state.layer) : state.layer;
   const ctx = { presses: state.presses, pressed: state.pressed, layer, audio };
   const now = performance.now();
   for (const [id, o] of overlays) if (o.until && now > o.until) overlays.delete(id);
@@ -733,7 +734,7 @@ function computeFrame(forDevice = false) {
   const animation=baseOn && slotStudio?.colors();
   return leds.map((l,i) => {
     let c = animation ? animation[i] : baseOn ? renderFn(l, t, ctx) : [0, 0, 0];
-    if(baseOn && !animation) c=tinted(l,t,c,light.params,layer,state.pressed);
+    if(baseOn && !animation) c=tinted(l,t,c,light.params,general?255:layer,state.pressed);
     for (const o of list) {
       const v = o.fn(l, t, c);
       if (v) c = v;

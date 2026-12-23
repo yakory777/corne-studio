@@ -9,7 +9,7 @@ static K_WORK_DEFINE(store_slot,store_incoming);
 static ssize_t bank_receive(const uint8_t *p,size_t n) {
     if (atomic_get(&saving)) return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
     if (p[1]==BANK_CHECK) {
-        if (n!=5 || p[4]>=BANK_SLOTS || atomic_get(&saved)!=1+((int)p[4]<<16)+bank_get(p+2))
+        if (n!=5 || p[4]>=BANK_RECORDS || atomic_get(&saved)!=1+((int)p[4]<<16)+bank_get(p+2))
             return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
         return n;
     }

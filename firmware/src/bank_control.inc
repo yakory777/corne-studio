@@ -1,16 +1,17 @@
 /* Runs on the same workqueue as the command parser and fx_tick. */
 static struct bank_record staged[2];
-static unsigned target, received;
+static unsigned target, received, logical_slot;
+static bool deleting;
 static unsigned movie_frames[2];
 static bool writing_bank;
 
 /* Keep the original comma-separated layers. One extra token identifies cached previews. */
 static const char *bank_list(void) {
-    static char list[BANK_SLOTS*10+40];
+    static char list[BANK_SLOTS*10+BANK_LAYERS*9+64];
     char *p=list;
     for (int i=0;i<BANK_SLOTS;i++) {
         const struct bank_record *r=&bank_slots[i];
-        p+=sprintf(p,"%d%c",r->count?(int)r->layer:-1,i==BANK_SLOTS-1?' ':',');
+        p+=sprintf(p,"%d%c",r->count?(int)r->layer:bank_slot_used(i)?255:-1,i==BANK_SLOTS-1?' ':',');
     }
     memcpy(p,"bmeta=",6);
     p+=6;
@@ -18,7 +19,12 @@ static const char *bank_list(void) {
         const struct bank_record *r=&bank_slots[i];
         p+=sprintf(p,"%x%x%04x",r->count?(unsigned)(r->version>>4):0u,(unsigned)r->count,r->count?(unsigned)bank_get(r->crc):0u);
     }
-    sprintf(p," screens=%d,%d",bank_screen_slot(0),bank_screen_slot(1));
+    p+=sprintf(p," screens=%d,%d blayers=",bank_screen_slot(0),bank_screen_slot(1));
+    for (int i=0;i<BANK_LAYERS;i++) {
+        const struct bank_layer *r=&bank_layers[i];
+        p+=sprintf(p,"%02x%02x%04x",r->count?(unsigned)(r->version>>4):255u,
+            r->count?(unsigned)r->layer:255u,r->count?(unsigned)bank_get(r->crc):0u);
+    }
     return list;
 }
 
@@ -30,11 +36,7 @@ static int bank_number(char **args,int limit) {
 }
 
 static const char *bank_select(int slot) {
-    if (slot<0 || slot>=BANK_SLOTS || !bank_slots[slot].count) return "ERR BANK empty";
-    if (bank_slots[slot].layer!=BANK_ALL && !(bank_slots[slot].version&BANK_NO_RGB)) {
-        int base=bank_pick(bank_slots,fx.mode-FX_COUNT,BANK_ALL);
-        if (base>=0) slot=base;
-    }
+    if (slot<0 || slot>=BANK_SLOTS || !bank_slot_used(slot)) return "ERR BANK empty";
     if (fx_command(RGB_EFS_CMD,FX_COUNT+slot,-1,0,0)<0) return "ERR BANK start";
     k_work_cancel_delayable(&fx_store);
     if (settings_save_one("csfx/state",&fx,sizeof(fx))) return "ERR BANK selection";
@@ -42,10 +44,24 @@ static const char *bank_select(int slot) {
 }
 
 void bank_complete(bool ok) {
+    if (!ok) { writing_bank=false; received=0; ct_printf("ERR BANK peer"); return; }
+    if (bank_store(target,&staged[0])) { writing_bank=false; received=0; ct_printf("ERR BANK main"); return; }
+    if (deleting && target>=BANK_SLOTS) {
+        int next=bank_find_layer(bank_layers,logical_slot,BANK_ALL);
+        target=next<0?logical_slot:(unsigned)next;
+        bank_upload(target,&staged[1]);
+        return;
+    }
     writing_bank=false;
     received=0;
-    if (!ok) { ct_printf("ERR BANK peer"); return; }
-    if (bank_store(target,&staged[0])) { ct_printf("ERR BANK main"); return; }
+    if (target>=BANK_SLOTS) {
+        /* Keep the current slot and its OLED playback untouched when editing a layer. */
+        if (fx.mode!=FX_COUNT+logical_slot) {
+            if (bank_select(logical_slot)) { ct_printf("ERR BANK selection"); return; }
+        }
+        ct_printf("OK BANK SAVE %u %04x",logical_slot,(unsigned)bank_get(staged[0].crc));
+        return;
+    }
     if (!staged[0].count || (staged[0].version&BANK_NO_RGB)) {
         if (bank_panels(target)) { ct_printf("ERR BANK selection"); return; }
         if (staged[0].count) {
@@ -54,7 +70,7 @@ void bank_complete(bool ok) {
         }
         if (fx.mode==FX_COUNT+target) {
             unsigned next=0;
-            for (int i=0;i<BANK_SLOTS;i++) if (bank_slots[i].count && !(bank_slots[i].version&BANK_NO_RGB)) {
+            for (int i=0;i<BANK_SLOTS;i++) if (bank_slot_used(i) && !(bank_slots[i].version&BANK_NO_RGB)) {
                 next=FX_COUNT+i;
                 if (bank_slots[i].layer==BANK_ALL) break;
             }
@@ -105,7 +121,10 @@ static const char *cmd_bank(char *args) {
             bank_set(staged[i].crc,bank_crc(&staged[i]));
         }
         received=0;
-        target=slot;
+        logical_slot=slot;
+        deleting=true;
+        int first=bank_find_layer(bank_layers,slot,BANK_ALL);
+        target=first<0?(unsigned)slot:(unsigned)first;
         writing_bank=true;
         bank_upload(target,&staged[1]);
         return "";
@@ -140,14 +159,25 @@ static const char *cmd_bank(char *args) {
         count<1 || received!=(unsigned)count) return "ERR BANK parameters";
     if ((mask&4) && (fx.mode==FX_COUNT+slot || bank_current()==slot)) return "ERR BANK active";
     if ((mask&3) && !(mask&4) && layer!=BANK_ALL) return "ERR BANK layer";
-    for (int i=0;i<BANK_SLOTS;i++) {
-        if (i!=slot && layer!=BANK_ALL && bank_slots[i].count && bank_slots[i].layer==layer)
-            return "ERR BANK duplicate";
+    int physical=slot;
+    if (layer!=BANK_ALL) {
+        if (bank_slots[slot].count && (bank_slots[slot].version&BANK_NO_RGB)) return "ERR BANK active";
+        physical=bank_find_layer(bank_layers,slot,layer);
+        if (physical<0) {
+            for (int i=0;i<BANK_LAYERS;i++) if (!bank_layers[i].count) { physical=BANK_SLOTS+i; break; }
+        }
+        if (physical<0) return "ERR BANK layers full";
+    } else {
+        if ((mask&4) && bank_find_layer(bank_layers,slot,BANK_ALL)>=0) return "ERR BANK active";
+        /* Don't erase a legacy layer-only record when adding the common profile. */
+        const struct bank_record *old=&bank_slots[slot];
+        if (old->count && old->layer!=BANK_ALL &&
+            bank_find_layer(bank_layers,slot,old->layer)<0) return "ERR BANK legacy";
     }
     for (int j=1;j>=0;j--) {
         struct bank_record *r=&staged[j];
         int flags=j?((mask&4)|((mask&1)<<1)|((mask&2)>>1)):mask;
-        r->version=(hold?2:1)|(flags<<4);
+        r->version=layer==BANK_ALL?((hold?2:1)|(flags<<4)):((hold?5:4)|(slot<<4));
         r->count=count;
         r->layer=layer;
         if (flags&1) memmove((uint8_t *)r+BANK_HEAD+count*RGB_BYTES,r->extra,BANK_MOVIE_BYTES);
@@ -155,7 +185,9 @@ static const char *cmd_bank(char *args) {
         bank_set(r->peer,j?0:bank_get(staged[1].crc));
         bank_set(r->crc,bank_crc(r));
     }
-    target=slot;
+    logical_slot=slot;
+    deleting=false;
+    target=physical;
     writing_bank=true;
     bank_upload(target,&staged[1]);
     return ""; /* Completion includes the remote storage acknowledgement. */

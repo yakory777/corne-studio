@@ -3,7 +3,8 @@
 
 static void transfer(const struct bank_record *r, bool corrupt) {
     struct bank_rx rx={0};
-    uint8_t p[4+BANK_CHUNK]={123,BANK_DATA,0,2};
+    uint8_t id=bank_is_layer(r->version)?BANK_SLOTS:2;
+    uint8_t p[4+BANK_CHUNK]={123,BANK_DATA,0,id};
     for (size_t off=0;off<bank_size(r);off+=BANK_CHUNK) {
         size_t n=bank_size(r)-off;
         if (n>BANK_CHUNK) n=BANK_CHUNK;
@@ -21,10 +22,11 @@ static void transfer(const struct bank_record *r, bool corrupt) {
         enum rgb_result expected=off+n<bank_size(r)?RGB_MORE:(corrupt?RGB_INVALID:RGB_COMPLETE);
         assert(bank_accept(&rx,p,n+4)==expected);
     }
-    if (!corrupt) assert(rx.slot==2 && !memcmp(r,&rx.data,bank_size(r)));
+    if (!corrupt) assert(rx.slot==id && !memcmp(r,&rx.data,bank_size(r)));
 }
 int main(void) {
     struct bank_record slots[BANK_SLOTS]={0};
+    struct bank_layer layers[BANK_LAYERS]={0};
     struct bank_record *r=&slots[0];
     r->version=1;
     r->count=1;
@@ -51,11 +53,27 @@ int main(void) {
     assert(!out[0]);
     slots[1]=slots[2]=*r;
     slots[1].layer=3;
-    assert(bank_pick(slots,2,3)==1);
-    assert(bank_pick(slots,2,0)==2);
-    assert(bank_pick(slots,1,0)==0);
+    /* Slot 2 must never pick a layer belonging to slot 1. */
+    assert(bank_pick(slots,layers,2,3)==2);
+    assert(bank_pick(slots,layers,1,3)==1);
+    assert(bank_pick(slots,layers,1,0)==-1);
+    struct bank_record l=*r;
+    l.version=(2<<4)|4;
+    l.layer=3;
+    bank_set(l.crc,bank_crc(&l));
+    assert(bank_size(&l)==BANK_HEAD+8*RGB_BYTES);
+    transfer(&l,false);
+    memcpy(&layers[0],&l,sizeof(layers[0]));
+    assert(bank_pick(slots,layers,2,3)==BANK_SLOTS);
+    assert(bank_pick(slots,layers,2,0)==2);
+    l.version=(1<<4)|5;
+    bank_set(l.crc,bank_crc(&l));
+    memcpy(&layers[1],&l,sizeof(layers[1]));
+    assert(bank_pick(slots,layers,1,3)==BANK_SLOTS+1);
+    assert(bank_pick(slots,layers,2,3)==BANK_SLOTS);
     slots[2].count=slots[0].count=0;
-    assert(bank_pick(slots,1,0)==-1);
+    assert(bank_pick(slots,layers,2,3)==BANK_SLOTS);
+    assert(bank_pick(slots,layers,2,0)==-1);
     r->count=8;
     r->version=2|BANK_LOCAL;
     bank_set(r->extra,1500);
@@ -74,7 +92,7 @@ int main(void) {
     bank_set((uint8_t *)r+BANK_HEAD+RGB_BYTES,2000);
     bank_set(r->crc,bank_crc(r));
     transfer(r,false);
-    assert(bank_pick(slots,0,1)==-1);
+    assert(bank_pick(slots,layers,0,1)==-1);
     r->version=3;
     r->count=0;
     bank_set(r->crc,bank_crc(r));

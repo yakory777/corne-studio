@@ -21,7 +21,7 @@
     <button class="nav-btn" data-tab="stats"><span>▤</span>Статистика</button>
     <button class="nav-btn" data-tab="firmware"><span>⇩</span>Прошивка</button>
     <button class="nav-btn" data-tab="debug"><span>⚙</span>Дебаг</button>
-    <div class="nav-foot" id="navFoot">v0.10.0</div>
+    <div class="nav-foot" id="navFoot">v0.10.1</div>
   </aside>
 
   <main>
@@ -175,6 +175,8 @@
               <span class="grow"></span><button class="btn" id="bankAdd">＋ Добавить слот</button></div>
             <input id="bankSlot" type="hidden" value="0">
             <div id="bankCards" class="bank-cards"></div>
+            <div class="row wrap"><label>Слой записи <select id="bankScope" aria-label="Слой записи"></select></label><div id="bankLayerList" class="row wrap"></div></div>
+            <div class="hint" id="bankLayerStatus"></div>
             <div class="row wrap">
               <input id="bankName" maxlength="36" placeholder="Название на этом ПК" aria-label="Название слота">
               <button class="btn" id="bankRename">Переименовать</button>

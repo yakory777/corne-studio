@@ -326,7 +326,7 @@ static void display_frame(struct k_work *work) {
         }
         bool mismatch=false;
         if (builtin && cfg.mode>=FX_COUNT) {
-            const struct bank_record *r=&bank_slots[cfg.mode-FX_COUNT];
+            const struct bank_record *r=bank_get_record(cfg.mode-FX_COUNT);
             if (!r->count || bank_get(r->crc)!=cfg.hue) {
                 memset(frame,0,sizeof(frame));
                 mismatch=true;
@@ -373,7 +373,7 @@ static ssize_t receive_frame(struct bt_conn *conn, const struct bt_gatt_attr *at
     k_spinlock_key_t key = k_spin_lock(&lock);
     bool builtin = len >= 2 && p[1] == RGB_EFFECT;
     enum rgb_result result;
-    if (len==FX_PACKET && p[1]==BANK_PLAY && p[2]>=FX_COUNT && p[2]<FX_COUNT+BANK_SLOTS) {
+    if (len==FX_PACKET && p[1]==BANK_PLAY && p[2]>=FX_COUNT && p[2]<FX_COUNT+BANK_RECORDS) {
         builtin=true;
         effect=(struct fx_config){.mode=p[2],.hue=bank_get(p+3)};
         effect_phase=bank_get(p+8) | ((uint32_t)bank_get(p+10)<<16);

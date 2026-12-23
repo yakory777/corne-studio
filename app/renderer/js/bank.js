@@ -14,7 +14,9 @@ export function captureBank({id,params,leds,main,cal,context,scope,mode,now}) {
   if(!effect) throw Error('Выберите эффект');
   const layer=scope==='all'?255:Number(scope);
   if(layer!==255 && (!Number.isInteger(layer)||layer<0||layer>31))throw Error('Проверьте выбранный слой');
-  const ctx={...context,layer:layer===255?context.layer:layer};
+  const ctx={...context,layer:layer===255?0:layer};
+  // General profile must not accidentally capture paint from the currently held layer.
+  if(layer===255 && params.paint)params={...params,paint:{...params.paint,maps:{all:params.paint.maps?.all}}};
   const paintMoves=params.paint?.enabled && params.paint.motion==='breathe';
   const fixed=['gradient','solid','layer'].includes(id);
   const loop=mode!=='still' && !effect.audio && !effect.reactive && (!fixed || paintMoves);
@@ -38,6 +40,13 @@ export function slotMeta(info,index) {
   return {mask:+part[0],count:+part[1],crc:part.slice(2)};
 }
 
+export function layerEntries(info) {
+  const raw=info.blayers;
+  if(typeof raw!=='string'||!/^([0-9a-f]{8}){16}$/i.test(raw))return null;
+  return raw.match(/.{8}/g).map((v,index)=>({
+    index,slot:parseInt(v.slice(0,2),16),layer:parseInt(v.slice(2,4),16),crc:v.slice(4)
+  })).filter(v=>v.slot<16&&v.layer<32);
+}
 export async function writeBank(link,slot,{frames,period,layer,hold=false,panels=[],only=false},progress,capacity=4) {
   const mask=(panels[0]?1:0)+(panels[1]?2:0)+(only?4:0);
   if((capacity===4&&(mask||hold||![1,8].includes(frames.length)))||mask===4)
@@ -65,6 +74,8 @@ export async function writeBank(link,slot,{frames,period,layer,hold=false,panels
 }
 
 export const bankErrors={
+  'ERR BANK legacy':'В слоте есть слой старого формата. Выбери его и запиши ещё раз, затем сохрани общий профиль. Так прежняя подсветка не потеряется.',
+  'ERR BANK layers full':'Все 16 дополнительных настроек слоёв заняты. Освободи слот или замени существующий слой.',
   'ERR BANK active':'В этом слоте сейчас работает подсветка. Для отдельной анимации OLED выберите другой слот.',
   'ERR BANK peer':'Вторая плата не подтвердила запись. Проверьте питание и версию прошивки на обеих платах. Повторите запись в тот же слот.',
   'ERR BANK main':'Вторая плата записала профиль, главная не смогла его сохранить. Повторите запись в тот же слот.',

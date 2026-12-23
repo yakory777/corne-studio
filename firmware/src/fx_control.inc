@@ -8,7 +8,7 @@ static uint32_t fx_phase;
 #include "bank.h"
 #define FX_TOTAL (FX_COUNT+BANK_SLOTS)
 static int bank_current(void) {
-    return fx.mode>=FX_COUNT ? bank_pick(bank_slots,fx.mode-FX_COUNT,zmk_keymap_highest_layer_active()) : -1;
+    return fx.mode>=FX_COUNT ? bank_pick(bank_slots,bank_layers,fx.mode-FX_COUNT,zmk_keymap_highest_layer_active()) : -1;
 }
 static void bank_tick(void) {
     int index=bank_current();
@@ -17,7 +17,7 @@ static void bank_tick(void) {
         static const uint8_t blank[RGB_BYTES];
         split_rgb_send(blank);
     } else {
-        const struct bank_record *r=&bank_slots[index];
+        const struct bank_record *r=bank_get_record(index);
         uint32_t now=k_uptime_get_32();
         uint8_t colors[RGB_BYTES];
         bank_render(r,now,colors);
@@ -100,7 +100,7 @@ static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
     int err = 0;
 #if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
     if (op==240) {
-        if (value>=BANK_SLOTS || !bank_slots[value].count) return -EINVAL;
+        if (value>=BANK_SLOTS || !bank_slot_used(value)) return -EINVAL;
         op=RGB_EFS_CMD;
         value+=FX_COUNT;
     }
@@ -110,7 +110,7 @@ static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
         do {
             value=(value + (op==RGB_EFF_CMD ? 1 : FX_TOTAL-1)) % FX_TOTAL;
 #if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
-            if (value>=FX_COUNT && !bank_slots[value-FX_COUNT].count) continue;
+            if (value>=FX_COUNT && !bank_slot_used(value-FX_COUNT)) continue;
 #endif
             break;
         } while (true);
@@ -122,7 +122,7 @@ static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
 #if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
         if (value>=FX_COUNT) {
             int slot=value-FX_COUNT;
-            if (!bank_slots[slot].count) return -EINVAL;
+            if (!bank_slot_used(slot)) return -EINVAL;
             if (bank_panels(slot)) return -EIO;
             if (bank_slots[slot].version&BANK_NO_RGB) { screen_cursor=value; return 0; }
         }

@@ -50,7 +50,7 @@
 
 LOG_MODULE_REGISTER(corne_tool, CONFIG_ZMK_LOG_LEVEL);
 
-#define CT_VERSION "0.8.0"
+#define CT_VERSION "0.8.1"
 #if CT_IS_CENTRAL && IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_BT) && IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
 #include "split_rgb.h"
 #include "bank.h"
@@ -121,7 +121,7 @@ static void ct_send(const char *s, size_t len) {
 }
 
 static void ct_printf(const char *fmt, ...) {
-    char buf[608];
+    char buf[416];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
@@ -388,7 +388,7 @@ static int rgb_invoke(uint32_t cmd, uint32_t param) {
 #if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
 #include "bank_control.inc"
 #define BANK_INFO_FMT "bank=%s slot=%d "
-#define BANK_INFO_ARGS bank_list(),bank_current(),
+#define BANK_INFO_ARGS bank_list(),fx.mode>=FX_COUNT?(int)fx.mode-FX_COUNT:-1,
 #else
 #define BANK_INFO_FMT ""
 #define BANK_INFO_ARGS
@@ -547,13 +547,20 @@ static void send_info(void) {
 #if IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
     zmk_rgb_underglow_get_state(&rgb_on);
 #endif
-    ct_printf("INFO fw=%s side=%s role=%s leds=%d bat=%d usb=%d profile=%d layer=%d rgb=%d host_led=%d "
+    /* INFO is emitted by the serial worker; large metadata stays off event stacks. */
+    static char info_line[800];
+    int n=snprintf(info_line,sizeof(info_line)-1,"INFO fw=%s side=%s role=%s leds=%d bat=%d usb=%d profile=%d layer=%d rgb=%d host_led=%d "
               "display=%d img=%d split_rgb=%d peer_rgb=%d peer_led=%d tx_ack=%d tx_err=%d rgb_ack=%d oled2=%d oled_ack=%d oled_err=%d fx_count=%d fx=%d fx_h=%d fx_s=%d fx_b=%d fx_speed=%d " BANK_INFO_FMT "layer_name=%s",
               CT_VERSION, IS_ENABLED(CONFIG_SHIELD_CORNE_RIGHT) ? "right" : "left",
               CT_IS_CENTRAL ? "central" : "peripheral", CT_NLEDS,
               CT_BATTERY(), zmk_usb_is_powered() ? 1 : 0, profile, layer,
               (fx.mode >= 4 ? fx.enabled : rgb_on) ? 1 : 0, host_led_mode ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0, IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY) ? 1 : 0,
               CT_SPLIT_RGB, split_rgb_ready(), split_rgb_status(), split_rgb_acks(), split_rgb_error(), split_rgb_frames(), CT_SPLIT_RGB && IS_ENABLED(CONFIG_CORNE_TOOL_DISPLAY), oled_count(), oled_error(), FX_COUNT, fx.mode, fx.hue, fx.sat, fx.bright, fx.speed, BANK_INFO_ARGS (layer_name && *layer_name) ? layer_name : "-");
+    if (n>=0) {
+        size_t len=MIN((size_t)n,sizeof(info_line)-2);
+        info_line[len++]='\n';
+        ct_send(info_line,len);
+    }
 }
 
 /* ------------------------------------------------------------------ */
