@@ -1,3 +1,4 @@
+import {formatShortcut,getTargetPlatform} from './platform.js';
 // Разбор и сохранение ZMK .keymap: слои, их названия и привязки клавиш.
 
 // Комментарии заменяем пробелами той же длины — смещения в тексте сохраняются
@@ -97,10 +98,11 @@ const KEY_LABELS = {
   EXCL: '!', AT: '@', HASH: '#', DOLLAR: '$', PRCNT: '%', CARET: '^', AMPS: '&', ASTRK: '*', STAR: '*',
   LPAR: '(', RPAR: ')', UNDER: '_', PLUS: '+', PIPE: '|', COLON: ':', DQT: '"', LT: '<', GT: '>', QMARK: '?',
   CAPS: 'Caps', CAPSLOCK: 'Caps', PSCRN: 'PrtSc', C_VOL_UP: 'Vol+', C_VOL_DN: 'Vol−', C_MUTE: 'Mute',
-  C_PP: '⏯', C_NEXT: '⏭', C_PREV: '⏮',
+  C_BRI_UP:'☀+', C_BRI_DN:'☀−', KP_CLEAR:'Clear', C_EJECT:'Eject', C_STOP:'Stop', C_PP: '⏯', C_NEXT: '⏭', C_PREV: '⏮',
 };
 
-export function keyLabel(binding, layers = []) {
+const labelCode=(k,os)=>os==='macos'&&['DEL','DELETE'].includes(k)?'⌦':formatShortcut(KEY_LABELS[k]||k,os);
+export function keyLabel(binding, layers = [], os=getTargetPlatform()) {
   const parts = binding.slice(1).split(' ');
   const [b, a1, a2] = parts;
   const layerName = (n) => (layers[+n] ? layers[+n].name : n);
@@ -110,8 +112,8 @@ export function keyLabel(binding, layers = []) {
       const MODS = { LC: 'Ctrl', RC: 'Ctrl', LS: '⇧', RS: '⇧', LA: 'Alt', RA: 'AltGr', LG: 'Win', RG: 'Win' };
       const mods = [];
       let m;
-      while ((m = /^(LC|LS|LA|LG|RC|RS|RA|RG)\((.*)\)$/.exec(k))) { mods.push(MODS[m[1]]); k = m[2]; }
-      const lbl = KEY_LABELS[k] || (/^N\d$/.test(k) ? k.slice(1) : /^NUMBER_\d$/.test(k) ? k.slice(-1) : k);
+      while ((m = /^(LC|LS|LA|LG|RC|RS|RA|RG)\((.*)\)$/.exec(k))) { mods.push(formatShortcut(MODS[m[1]],os)); k = m[2]; }
+      const lbl = KEY_LABELS[k] ? labelCode(k,os) : (/^N\d$/.test(k) ? k.slice(1) : /^NUMBER_\d$/.test(k) ? k.slice(-1) : k);
       return mods.length ? `${mods.join('+')}+${lbl}` : lbl;
     }
     case 'trans': return '▽';
@@ -119,8 +121,8 @@ export function keyLabel(binding, layers = []) {
     case 'mo': return `↑${layerName(a1)}`;
     case 'tog': return `⇄${layerName(a1)}`;
     case 'to': return `→${layerName(a1)}`;
-    case 'lt': return `${KEY_LABELS[a2] || a2}/${layerName(a1)}`;
-    case 'mt': return `${KEY_LABELS[a2] || a2}/${KEY_LABELS[a1] || a1}`;
+    case 'lt': return `${labelCode(a2,os)}/${layerName(a1)}`;
+    case 'mt': return `${labelCode(a2,os)}/${labelCode(a1,os)}`;
     case 'bt':
       if (a1 === 'BT_SEL') return `BT${+a2 + 1}`;
       if (a1 === 'BT_CLR') return 'BT clr';

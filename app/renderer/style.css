@@ -339,3 +339,24 @@ svg.kb { width: 100%; height: auto; display: block; user-select: none; }
 
 .layer-view-switch{margin:12px 0}
 .combo-card .combo-form{background:var(--bg)}
+
+/* Shared action palette for individual keys and combo outputs. */
+.action-picker { margin: 14px 0 8px; padding: 14px; background:var(--bg); border:1px solid var(--line); border-radius:12px; }
+.picker-header { margin-top:0; }
+.picker-header b { font-size:14px; flex:none; }
+.picker-search { min-width:190px; }
+.picker-cats,.picker-groups { gap:6px; margin:9px 0; }
+.picker-tab.btn { font-size:12px; padding:6px 10px; white-space:normal; }
+.picker-cats .picker-tab:first-child { font-weight:650; }
+.picker-tab.btn.active { background:var(--panel2); color:var(--accent); border-color:var(--accent); }
+.picker-groups { padding:8px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.picker-groups[hidden] { display:none; }
+.picker-mods { gap:9px; }
+.picker-mod { background:var(--panel2); border:1px solid var(--line); padding:6px 9px; border-radius:7px; color:var(--text); cursor:pointer; }
+.picker-mod:has(input:checked) { border-color:var(--accent); color:var(--accent); }
+.picker-explanation { margin:4px 0 12px; }
+.picker-grid-named { grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:8px; }
+.pk-named { display:flex; flex-direction:column; align-items:flex-start; justify-content:space-between; height:auto; min-height:64px; padding:9px 10px; white-space:normal; text-align:left; gap:5px; }
+.pk-name { font-size:13px;font-weight:600;line-height:1.28; overflow-wrap:anywhere; }
+.pk-shortcut { color:var(--muted); font-size:11.5px; overflow-wrap:anywhere; }
+.pk:focus-visible, .picker-tab:focus-visible { outline:2px solid var(--accent);outline-offset:2px; }

@@ -21,13 +21,14 @@
     <button class="nav-btn" data-tab="stats"><span>▤</span>Статистика</button>
     <button class="nav-btn" data-tab="firmware"><span>⇩</span>Прошивка</button>
     <button class="nav-btn" data-tab="debug"><span>⚙</span>Дебаг</button>
-    <div class="nav-foot" id="navFoot">v0.10.4</div>
+    <div class="nav-foot" id="navFoot">v0.10.6</div>
   </aside>
 
   <main>
     <header class="topbar">
       <h1 id="tabTitle">Обзор</h1>
       <div class="conn">
+        <label class="row wrap" title="ОС, для которой настраивается клавиатура">ОС <select id="targetOS" aria-label="Целевая ОС"><option value="auto">Авто</option><option value="windows">Windows</option><option value="macos">macOS</option></select></label>
         <span class="pill" id="connPill"><i></i><b id="connText">Не подключено</b></span>
         <button class="btn" id="demoBtn" title="Виртуальная клавиатура — попробовать всё без платы">Демо</button>
         <button class="btn primary" id="connectBtn">Подключить</button>
@@ -132,7 +133,7 @@
           <input id="kmLayerName" class="mono" style="width:140px" />
         </div>
         <div id="picker" hidden></div>
-        <p class="hint">Клик по клавише — редактировать привязку (<code>&amp;kp A</code>, <code>&amp;mo 1</code>, <code>&amp;trans</code>, <code>&amp;bt BT_SEL 0</code>…).
+        <p class="hint">Кликни по физической клавише на схеме, затем выбери действие из палитры. В разделе «⌘ macOS» доступны Command, Option и готовые системные сочетания. Переключатель ОС находится в верхней панели.
           После сохранения закоммитьте файл в репозиторий и прошейте новую сборку на вкладке «Прошивка».
           При подключённой клавиатуре активный слой и нажатия видны прямо здесь.</p>
         </div>
@@ -146,11 +147,12 @@
             <div class="row wrap"><b id="comboKeys">Выбери клавиши</b><span class="grow"></span><label>Слой <select id="comboLayer"></select></label></div>
             <div id="comboKb" class="kb-wrap"></div>
             <div class="row wrap"><label>Результат <input id="comboBinding" class="mono" value="&amp;kp ESC" aria-label="Действие комбо"></label>
-              <select id="comboPreset" aria-label="Выбрать результат комбо"><option value="">Выбрать клавишу…</option><option value="&amp;kp ESC">Esc</option><option value="&amp;kp TAB">Tab</option><option value="&amp;kp RET">Enter</option><option value="&amp;kp BSPC">Backspace</option><option value="&amp;kp DEL">Delete</option><option value="&amp;kp LC(C)">Ctrl+C</option><option value="&amp;kp LC(V)">Ctrl+V</option><option value="&amp;kp LC(LS(S))">Ctrl+Shift+S</option><option value="&amp;kp F12">F12</option><option value="&amp;kp C_PP">Play / Pause</option></select>
+              <span class="tag" id="comboResultLabel">Esc</span>
               <label>Интервал, мс <input id="comboTimeout" type="number" min="10" max="500" value="50"></label>
               <button class="btn primary" id="comboApply">Добавить комбо</button>
             </div>
-            <p class="hint">Например: &amp;kp ESC, &amp;kp LC(C), &amp;mo 1. Интервал — насколько быстро нужно нажать выбранные клавиши вместе.</p>
+            <div id="comboPicker"></div>
+            <p class="hint">Интервал — насколько быстро нужно нажать выбранные клавиши вместе. Выбери результат в палитре, затем нажми «Добавить комбо».</p>
           </div>
           <div class="hint" id="comboStatus" role="status"></div>
           <p class="hint">Изменения вступят в силу после сохранения corne.keymap и сборки новой прошивки.</p>
@@ -241,8 +243,8 @@
                 <div class="row wrap hotkey-builder-controls">
                   <label class="check"><input type="checkbox" id="hkCtrl" checked> Ctrl</label>
                   <label class="check"><input type="checkbox" id="hkShift"> Shift</label>
-                  <label class="check"><input type="checkbox" id="hkAlt"> Alt</label>
-                  <label class="check"><input type="checkbox" id="hkWin"> Win</label>
+                  <label class="check"><input type="checkbox" id="hkAlt"> <span id="hkAltLabel">Alt</span></label>
+                  <label class="check"><input type="checkbox" id="hkWin"> <span id="hkWinLabel">Win</span></label>
                   <label>Подсветить <select id="hkKey"></select></label>
                   <button class="btn primary" id="hkAdd">Добавить в раскраску</button>
                 </div>

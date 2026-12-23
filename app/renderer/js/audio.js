@@ -6,11 +6,11 @@ let stream = null;
 let analyser = null;
 let raf = 0;
 
-export async function startAudio() {
+export async function startAudio(platform) {
   if (audio.running) return;
-  stream = await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
+  stream = platform==='darwin' ? await navigator.mediaDevices.getUserMedia({audio:true}) : await navigator.mediaDevices.getDisplayMedia({ audio: true, video: true });
   stream.getVideoTracks().forEach((t) => t.stop());
-  if (!stream.getAudioTracks().length) throw new Error('Звук компьютера недоступен');
+  if (!stream.getAudioTracks().length) {stopAudio();throw new Error('Аудиовход недоступен');}
   ctx = new AudioContext();
   const src = ctx.createMediaStreamSource(stream);
   analyser = ctx.createAnalyser();

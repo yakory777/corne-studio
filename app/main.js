@@ -6,6 +6,10 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { unzip } = require('./lib/unzip');
+const { validateUF2 } = require('./lib/uf2');
+const isMac=process.platform==='darwin';
+if(isMac)process.env.PATH=['/opt/homebrew/bin','/usr/local/bin','/usr/bin','/bin',process.env.PATH||''].join(':');
+const gitHelp=isMac?'Git не найден. В Терминале Mac выполните xcode-select --install.':'Git не найден. Установите Git: https://git-scm.com';
 
 let win;
 let pendingPortCallback = null;
@@ -102,15 +106,21 @@ ipcMain.handle('uf2:drives', () => {
 });
 
 ipcMain.handle('uf2:write', async (_e, root, data) => {
-  const target = path.join(root, 'firmware.uf2');
   try {
-    await fs.promises.writeFile(target, Buffer.from(data));
-    return { ok: true };
-  } catch (err) {
-    // Загрузчик часто перезагружается сразу после приёма файла и рвёт запись в конце.
-    const gone = !fs.existsSync(path.join(root, 'INFO_UF2.TXT'));
-    return { ok: gone, note: gone ? 'Диск отключился сразу после записи — так и должно быть' : String(err) };
-  }
+    if (!candidateRoots().includes(root) || !fs.existsSync(path.join(root,'INFO_UF2.TXT')))
+      throw Error('UF2-диск не найден. Снова переведите нужную половину в режим загрузчика.');
+    const buffer=Buffer.from(data);
+    validateUF2(buffer);
+    const target=path.join(root,'firmware.uf2');
+    try { await fs.promises.writeFile(target,buffer); }
+    catch(err) {
+      // A detached bootloader is not proof of a complete transfer.
+      if(!fs.existsSync(path.join(root,'INFO_UF2.TXT')))
+        return {ok:false,note:'Диск отключился во время записи. Проверьте запуск клавиатуры и версию INFO; при необходимости повторите.'};
+      throw err;
+    }
+    return {ok:true};
+  } catch(err) { return {ok:false,note:err.message}; }
 });
 
 /* ---------------- GitHub Actions ---------------- */
@@ -151,7 +161,7 @@ ipcMain.handle('gh:failure', async (_e, repo, runId) => {
 
 ipcMain.handle('gh:runs', async (_e, repo) => {
   const j = await gh(`https://api.github.com/repos/${repo}/actions/runs?per_page=15`, getToken());
-  return j.workflow_runs.filter(r => r.name !== 'Test split RGB').map((r) => ({
+  return j.workflow_runs.filter(r => !['Test split RGB','Corne Studio Desktop'].includes(r.name)).map((r) => ({
     id: r.id, title: r.display_title, status: r.status, conclusion: r.conclusion,
     branch: r.head_branch, sha: r.head_sha.slice(0, 7), fullSha: r.head_sha, created: r.created_at, name: r.name,
     url: r.html_url, started: r.run_started_at, updated: r.updated_at,
@@ -242,7 +252,7 @@ ipcMain.handle('repo:keymapPath', (_e, dir) => {
 
 ipcMain.handle('git:status', async (_e, dir) => {
   const st = await git(dir, ['status', '--porcelain']);
-  if (st.missing) throw new Error('Git не найден. Установите Git for Windows: https://git-scm.com');
+  if (st.missing) throw new Error(gitHelp);
   const head = await git(dir, ['rev-parse', 'HEAD']);
   return { changes: st.out ? st.out.split('\n').length : 0, files: st.out, head: head.out };
 });
@@ -252,7 +262,7 @@ ipcMain.handle('git:publish', async (_e, dir, message) => {
   const run = async (args) => {
     const r = await git(dir, args);
     log.push(`$ git ${args.join(' ')}\n${r.out}`);
-    if (r.missing) throw new Error('Git не найден. Установите Git for Windows: https://git-scm.com');
+    if (r.missing) throw new Error(gitHelp);
     return r;
   };
   await run(['add', '-A']);
@@ -280,9 +290,9 @@ function trayMenu() {
   return Menu.buildFromTemplate([
     { label: trayStatus, enabled: false },
     { type: 'separator' },
-    { label: 'Открыть Corne Studio', click: () => { win.show(); win.focus(); } },
-    { label: 'Подсветка: вкл/выкл', click: () => win.webContents.send('tray:action', 'rgb-toggle') },
-    { label: 'Свой режим подсветки: старт/стоп', click: () => win.webContents.send('tray:action', 'stream-toggle') },
+    { label: 'Открыть Corne Studio', click: () => { if(!win)createWindow();win.show(); win.focus(); } },
+    { label: 'Подсветка: вкл/выкл', click: () => win?.webContents.send('tray:action', 'rgb-toggle') },
+    { label: 'Свой режим подсветки: старт/стоп', click: () => win?.webContents.send('tray:action', 'stream-toggle') },
     { type: 'separator' },
     { label: 'Выход', click: () => { quitting = true; app.quit(); } },
   ]);
@@ -293,7 +303,7 @@ function createTray() {
   tray = new Tray(icon);
   tray.setToolTip(trayStatus);
   tray.setContextMenu(trayMenu());
-  tray.on('click', () => { win.isVisible() ? win.hide() : (win.show(), win.focus()); });
+  tray.on('click', () => { if(!win){createWindow();return;} win.isVisible() ? win.hide() : (win.show(), win.focus()); });
 }
 
 ipcMain.on('tray:status', (_e, text) => {
@@ -302,6 +312,7 @@ ipcMain.on('tray:status', (_e, text) => {
 });
 
 ipcMain.handle('app:autostart', (_e, on) => {
+  if (!['win32','darwin'].includes(process.platform))return false;
   if (typeof on === 'boolean') app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
   return app.getLoginItemSettings().openAtLogin;
 });
@@ -309,7 +320,22 @@ ipcMain.handle('app:autostart', (_e, on) => {
 /* ---------------- активное окно Windows ---------------- */
 
 let winWatcher = null;
+let macWatchTimer=null;
+function macWatch(){
+  let last='';
+  const tick=()=> {
+    if(quitting)return;
+    execFile('/usr/bin/osascript',['-l','JavaScript','-e','ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js'],{timeout:3000},(err,out)=>{
+      const name=out.trim();
+      if(!err&&name&&name!==last&&!['Electron','Corne Studio'].includes(name)&&win&&!win.isDestroyed()){
+        last=name;win.webContents.send('window:active',name);
+      }
+      if(!quitting)macWatchTimer=setTimeout(tick,1200);
+    });
+  };tick();
+}
 function startWindowWatcher() {
+  if(isMac){macWatch();return;}
   if (process.platform !== 'win32' || winWatcher) return;
   const script = `
 Add-Type @"
@@ -396,8 +422,12 @@ ipcMain.handle('snippet:paste', async (_e, text) => {
       ps.on('error', res);
     });
   }
-  setTimeout(() => clipboard.writeText(prev), 800);
-  return true;
+  else if(isMac){
+    const ok=await new Promise(r=>execFile('/usr/bin/osascript',['-e','tell application "System Events" to keystroke "v" using command down'],{timeout:5000},err=>r(!err)));
+    if(!ok)return {ok:false,note:'Текст скопирован. Для автовставки разрешите Corne Studio управление компьютером в настройках macOS.'};
+  } else return {ok:false,note:'Текст скопирован в буфер обмена.'};
+  setTimeout(() => {if(clipboard.readText()===text)clipboard.writeText(prev);}, 800);
+  return {ok:true};
 });
 
 /* ---------------- погода (open-meteo, без ключа) ---------------- */
@@ -476,7 +506,7 @@ function createWindow() {
     title: 'Corne Studio',
     icon: path.join(__dirname, 'assets', 'icon256.png'),
     show: !process.argv.includes('--hidden'),
-    autoHideMenuBar: true,
+    autoHideMenuBar: !isMac,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -496,7 +526,7 @@ function createWindow() {
   ses.setPermissionCheckHandler((_wc, permission) => ['serial', 'clipboard-sanitized-write', 'media', 'display-capture'].includes(permission));
   ses.setDevicePermissionHandler((details) => details.deviceType === 'serial');
   // Эквалайзер: звук компьютера (loopback) без выбора экрана
-  ses.setDisplayMediaRequestHandler((_req, callback) => {
+  if(!isMac)ses.setDisplayMediaRequestHandler((_req, callback) => {
     desktopCapturer.getSources({ types: ['screen'] }).then((sources) => callback({ video: sources[0], audio: 'loopback' }));
   });
 
@@ -508,6 +538,7 @@ function createWindow() {
     }
   });
 
+  win.on('closed',()=>{win=null;});
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 
@@ -515,7 +546,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => { if (win) { win.show(); win.focus(); } });
+  app.on('activate',()=>{if(win){win.show();win.focus();}else createWindow();});
   app.whenReady().then(() => { createWindow(); createTray(); startWindowWatcher(); startLocalServer(); });
 }
-app.on('before-quit', () => { quitting = true; if (winWatcher) winWatcher.kill(); });
-app.on('window-all-closed', () => app.quit());
+app.on('before-quit', () => { quitting = true; if (winWatcher) winWatcher.kill(); clearTimeout(macWatchTimer); });
+app.on('window-all-closed', () => {if(!isMac)app.quit();});

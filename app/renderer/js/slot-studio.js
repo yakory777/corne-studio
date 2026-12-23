@@ -1,3 +1,4 @@
+import {formatShortcut,getTargetPlatform} from './platform.js';
 import {layerPositions,layerProfile,HOTKEYS,hotkeyFor,hotkeyFromBits,modifierProfile} from './layer-light.js';
 import {keyLabel} from './keymap.js';
 import {readSlots,slotMeta,layerEntries,writeBank,bankErrors} from './bank.js';
@@ -12,7 +13,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
   const title=()=>$('#bankName').value.trim().slice(0,36);
   const status=(msg,err=false)=>{const v=$('#bankStatus');v.textContent=msg;v.dataset.error=String(err);};
   const error=e=>status(bankErrors[e.message]||(e.message.startsWith('Нет ответа')?'Нет подтверждения от плат. Проверьте подключение.':e.message),true);
-  const label=v=>v===255?'Общий фон':(hotkeyFor(v)?'Горячие клавиши · '+hotkeyFor(v).name:layers()[v]?.name||'Слой '+v);
+  const label=v=>v===255?'Общий фон':(hotkeyFor(v)?'Горячие клавиши · '+formatShortcut(hotkeyFor(v).name):layers()[v]?.name||'Слой '+v);
   const clips=settings.savedClips||[];
   const memory=settings.slotCopies||{};
   const metadata=i=>slotMeta(info(),i);
@@ -52,7 +53,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     }
     const hotkey=builderCombination(),pos=sel.value===''?null:Number(sel.value);
     $('#hkAdd').disabled=pending||!hotkey;
-    $('#hkSummary').textContent=hotkey?hotkey.name+(pos!==null&&base[pos]?' + '+keyLabel(base[pos],layers()):'')+' · '+(supported(hotkey)?'доступно для записи':'для записи нужна прошивка '+(hotkey.id>=36?'0.8.4':'0.8.3')):'Выбери хотя бы один модификатор.';
+    $('#hkSummary').textContent=hotkey?formatShortcut(hotkey.name)+(pos!==null&&base[pos]?' + '+keyLabel(base[pos],layers()):'')+' · '+(supported(hotkey)?'доступно для записи':'для записи нужна прошивка '+(hotkey.id>=36?'0.8.4':'0.8.3')):'Выбери хотя бы один модификатор.';
     $('#hkDrop').hidden=!hotkeyFor(target());
     $('#hkDrop').disabled=pending||Number(info().hotkeys)<2||!variants(selected()).some(v=>v.layer===target());
   }
@@ -70,7 +71,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
       const l=leds.find(l=>l.pos===pos);
       if(l)replaceFrame(paintMovie(clip.frames[cursor],{[l.half+l.index]:$('#brush').value||'#59ecff'}));
     }
-    status('Сочетание '+h.name+' готово. Добавляй клавиши кистью и запиши в слот.');
+    status('Сочетание '+formatShortcut(h.name)+' готово. Добавляй клавиши кистью и запиши в слот.');
     refresh();
   };
   $('#hkDrop').onclick=()=>run('drop');
@@ -111,15 +112,15 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     $('#bankFollow').checked=on;
   }
   function refreshAuto(){
-    const list=layers(),sel=$('#layerAutoTarget'),sig=JSON.stringify(list);
+    const list=layers(),sel=$('#layerAutoTarget'),sig=getTargetPlatform()+JSON.stringify(list);
     if(sig!==autoSignature){
       const prev=sel.value;autoSignature=sig;
-      sel.replaceChildren(new Option('Общий фон (обычная подсветка)','255'),...list.map((l,i)=>new Option(l.name||'Слой '+i,String(i))),...HOTKEYS.map(h=>new Option('Горячие клавиши · '+h.name,String(h.id))));
+      sel.replaceChildren(new Option('Общий фон (обычная подсветка)','255'),...list.map((l,i)=>new Option(l.name||'Слой '+i,String(i))),...HOTKEYS.map(h=>new Option('Горячие клавиши · '+formatShortcut(h.name),String(h.id))));
       sel.value=prev==='255'||hotkeyFor(Number(prev))||(list[Number(prev)]&&prev!=='')?prev:String(list.length>1?1:0);
     }
     const shortcuts=$('#hotkeyChoices');
     shortcuts.replaceChildren(...HOTKEYS.filter(h=>h.id<36||target()===h.id||variants(selected()).some(v=>v.layer===h.id)||layerDrafts.has(draftKey(selected(),h.id))).map(h=>{
-      const b=action(h.name,()=>{if(!pending){sel.value=String(h.id);openLayer();}});
+      const b=action(formatShortcut(h.name),()=>{if(!pending){sel.value=String(h.id);openLayer();}});
       if(target()===h.id)b.className+=' active';b.disabled=pending;return b;
     }));
     refreshBuilder();
@@ -132,14 +133,14 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     $('#layerAutoKind').disabled=!!hotkey;
     $('#layerAutoTarget').disabled=pending;
     $('#layerAutoSave').disabled=pending||!link.connected||!readSlots(info())||!layerEntries(info())||displayOnly()||!!hotkey&&!supported(hotkey);
-    $('#layerAutoSave').textContent=hotkey?'Записать '+hotkey.name+' и проверить':target()===255?'Записать общий фон':'Записать слой и проверить';
+    $('#layerAutoSave').textContent=hotkey?'Записать '+formatShortcut(hotkey.name)+' и проверить':target()===255?'Записать общий фон':'Записать слой и проверить';
     const i=info(),l=shownLayer();
     const cached=layerCache(Number(i.slot),l)?.profile||entry(Number(i.slot))?.profile;
     const hasPreview=!!cached&&!cached.only&&(cached.layer===255||cached.layer===l);
     $('#layerAutoStatus').textContent=following?
       'Активная раскраска: '+label(l)+' · '+(+i.slot>=0?'слот '+(+i.slot+1):'слот не включён')+
       (i.bankrec!==undefined?' · запись '+i.bankrec:'')+(i.host_led==='1'?' · поток ПК ещё активен':' · управление прошивкой')+(hasPreview?'':' · нет локальной копии кадра'):
-      hotkey?!supported(hotkey)?'Для записи сочетания обнови обе платы до '+(hotkey.id>=36?'0.8.4':'0.8.3')+'. Рисовать можно уже сейчас.':'При удержании '+hotkey.name+' включится эта раскраска. При отпускании вернётся предыдущий слой.':target()===255?'Общий фон включён, когда для активного слоя нет отдельной раскраски.':
+      hotkey?!supported(hotkey)?'Для записи сочетания обнови обе платы до '+(hotkey.id>=36?'0.8.4':'0.8.3')+'. Рисовать можно уже сейчас.':'При удержании '+formatShortcut(hotkey.name)+' включится эта раскраска. При отпускании вернётся предыдущий слой.':target()===255?'Общий фон включён, когда для активного слоя нет отдельной раскраски.':
       'Раскрась клавиши. При удержании слоя включится его рисунок; при отпускании — общий фон. Если слот пуст, общий фон будет создан из текущего эффекта с ПК.';
   }
   function createAuto(){

@@ -24,7 +24,7 @@ export function initTools(ctx) {
   });
   function onKeyBinding(binding) {
     const m = /^&kp (F1[3-9]|F2[0-4])$/.exec(binding || '');
-    if (m && snippets[m[1]]) cs.pasteSnippet(snippets[m[1]].replace(/\\n/g, '\n'));
+    if (m && snippets[m[1]]) cs.pasteSnippet(snippets[m[1]].replace(/\\n/g, '\n')).then(r=>{if(r?.note)toast(r.note);}).catch(e=>toast(e.message,true));
   }
 
   /* ---------------- Pomodoro и таймер выступления ---------------- */

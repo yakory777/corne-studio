@@ -1,13 +1,15 @@
 {
   "name": "corne-studio",
   "productName": "Corne Studio",
-  "version": "0.10.4",
+  "version": "0.10.6",
   "description": "Настройка, прошивка и отладка клавиатуры Corne на ZMK",
   "main": "main.js",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win portable",
+    "dist:win": "electron-builder --win portable",
+    "dist:mac": "electron-builder --mac zip dmg --arm64 --x64"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -16,7 +18,28 @@
   "build": {
     "appId": "dev.yakory777.cornestudio",
     "productName": "Corne Studio",
-    "files": ["main.js", "preload.js", "lib/**", "renderer/**", "assets/**"],
-    "win": { "target": "portable", "icon": "assets/icon.ico" }
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "renderer/**",
+      "assets/**"
+    ],
+    "win": {
+      "target": "portable",
+      "icon": "assets/icon.ico"
+    },
+    "mac": {
+      "target": [
+        "zip",
+        "dmg"
+      ],
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Аудиовход используется для светомузыки Corne Studio."
+      },
+      "icon": "assets/icon.icns"
+    }
   }
 }

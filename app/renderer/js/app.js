@@ -1,3 +1,4 @@
+import {setTargetPlatform,getTargetPlatform,formatShortcut,isMac} from './platform.js';
 import { captureBank } from './bank.js';
 import { initSlots } from './slot-studio.js';
 import { initPalette } from './zmk-palette.js';
@@ -153,7 +154,7 @@ function labelsFor(layerIdx) {
     const l = km.model.layers[layerIdx] || km.model.layers[0];
     return l.bindings.map((b) => keyLabel(b, km.model.layers));
   }
-  return DEFAULT_LABELS;
+  return isMac()?DEFAULT_LABELS.map(n=>formatShortcut(n)):DEFAULT_LABELS;
 }
 
 function applyLabels(kb, layerIdx = 0) {
@@ -539,6 +540,8 @@ function renderLayers() {
   applyLabels(kbs.layers, km ? km.cur : 0);
   kbs.layers.clearClass('selected');
   if (km && km.sel !== null) kbs.layers.setClass(km.sel, 'selected', true);
+  else { $('#kmPos').textContent='Выбери клавишу'; $('#kmBinding').value=''; }
+  $('#kmApply').disabled=!km||km.sel===null;
   $('#kmEditor').hidden = !km;
   $('#picker').hidden = !km;
   if (picker) picker.redraw();
@@ -1083,13 +1086,17 @@ function screenVars() {
 /* ================= подсказки горячих клавиш ================= */
 
 function currentHotkeySet() {
-  return hotkeyPref === 'auto' ? setForProcess(allSets(settings.customHotkeys), activeProc) : hotkeyPref;
+  const os=getTargetPlatform();
+  if(hotkeyPref==='auto')return setForProcess(allSets(settings.customHotkeys),activeProc,os);
+  if(hotkeyPref==='windows'||hotkeyPref==='macos')return os;
+  if(hotkeyPref==='vscode'||hotkeyPref==='vscode-mac')return os==='macos'?'vscode-mac':'vscode';
+  return hotkeyPref;
 }
 
 function updateHints() {
   const sets = allSets(settings.customHotkeys);
   const id = currentHotkeySet();
-  const set = sets[id] || sets.windows;
+  const set = sets[id] || sets[getTargetPlatform()];
   $('#hkSetTag').textContent = set.name;
   const layer0 = getLayers()[0].bindings;
   const combo = heldCombo(state.pressed, layer0);
@@ -1098,7 +1105,7 @@ function updateHints() {
   if (!combo || !names.length) {
     clearOverlay('hints');
     $('#hintPanel').classList.add('hidden');
-    $('#hkList').innerHTML = `<span class="muted">${combo ? `Для ${combo} в наборе «${set.name}» ничего нет` : 'Зажмите модификатор…'}</span>`;
+    $('#hkList').innerHTML = `<span class="muted">${combo ? `Для ${formatShortcut(combo)} в наборе «${set.name}» ничего нет` : 'Зажмите модификатор…'}</span>`;
     KEYS.forEach((k) => kbs.overview.setKeyColor(k.pos, ''));
     return;
   }
@@ -1110,7 +1117,7 @@ function updateHints() {
   const modPos = new Set([...state.pressed].filter((p) => isModifierBinding(layer0[p])));
   const html = names.map((n) => `<div class="hk"><b>${n}</b>${entries[n]}</div>`).join('');
   $('#hkList').innerHTML = html;
-  $('#hintPanel').innerHTML = `<h3>${combo} · ${set.name}</h3><div class="hk-list">${html}</div>`;
+  $('#hintPanel').innerHTML = `<h3>${formatShortcut(combo)} · ${set.name}</h3><div class="hk-list">${html}</div>`;
   $('#hintPanel').classList.toggle('hidden', currentTab === 'overview');
   KEYS.forEach((k) => kbs.overview.setKeyColor(k.pos, hintPos.has(k.pos) ? 'rgba(91,227,176,.8)' : ''));
   if (!$('#hkOn').checked) return clearOverlay('hints');
@@ -1440,6 +1447,19 @@ async function init() {
   settings = await cs.store.get();
   if (settings.light) light = { id: settings.light.id, params: { ...DEFAULT_PARAMS, ...settings.light.params } };
 
+  setTargetPlatform(settings.targetOS);
+  $('#targetOS').value=settings.targetOS||'auto';
+  const updateOSLabels=()=>{
+    $('#hkAltLabel').textContent=formatShortcut('Alt');
+    $('#hkWinLabel').textContent=formatShortcut('Win');
+    $('#targetOS').title='Целевая ОС: '+(isMac()?'macOS':'Windows')+'. Не изменяет сохранённые привязки и слоты.';
+  };
+  updateOSLabels();
+  $('#targetOS').onchange=()=>{
+    setTargetPlatform($('#targetOS').value);
+    saveSettings({targetOS:$('#targetOS').value});
+    updateOSLabels();renderLayers();updateHints();
+  };
   initKeyboards();
 
   // Соединение
@@ -1725,12 +1745,15 @@ async function init() {
   });
 
   // Звук для эквалайзера
+  const audioLabel=cs.platform==='darwin'?'♪ Слушать микрофон / аудиовход':'♪ Слушать звук компьютера';
+  $('#audioBtn').textContent=audioLabel;
+  if(cs.platform==='darwin')$('#audioStat').textContent='macOS: используется микрофон или выбранный системный аудиовход, не прямой захват звука приложений.';
   $('#audioBtn').onclick = async () => {
-    if (audio.running) { stopAudio(); $('#audioBtn').textContent = '♪ Слушать звук компьютера'; return; }
+    if (audio.running) { stopAudio(); $('#audioBtn').textContent = audioLabel; return; }
     try {
-      await startAudio();
+      await startAudio(cs.platform);
       $('#audioBtn').textContent = '■ Перестать слушать';
-      $('#audioStat').textContent = 'слушаю звук Windows';
+      $('#audioStat').textContent = cs.platform==='darwin'?'слушаю аудиовход macOS':'слушаю звук компьютера';
     } catch (e) { toast('Не удалось получить звук: ' + e.message, true); }
   };
   updateHints();

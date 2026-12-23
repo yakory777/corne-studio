@@ -1,3 +1,4 @@
+import {renderPicker} from './picker.js';
 import {parseKeymap,serializeKeymap,keyLabel,tokenize} from './keymap.js';
 
 const mask=s=>s.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,c=>c.replace(/[^\n]/g,' '));
@@ -88,20 +89,11 @@ export function deleteCombo(model,id){
 }
 export function initComboEditor({$,get,render,mark,renderKeyboard,toast,pick}){
   const keyboard=renderKeyboard($('#comboKb'),{showLeds:false});
-  // Common ZMK keycodes and normal keyboard keys, without requiring users to type bindings.
-  const keyGroups=[
-    ['Буквы',Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ')],
-    ['Цифры',Array.from({length:10},(_,i)=>'N'+i)],
-    ['Функциональные клавиши',Array.from({length:24},(_,i)=>'F'+(i+1))],
-    ['Навигация и управление',['SPACE','HOME','END','PG_UP','PG_DN','LEFT','RIGHT','UP','DOWN','INS','CAPS','PSCRN','LCTRL','LSHFT','LALT','LGUI']],
-    ['Символы',['MINUS','EQUAL','LBKT','RBKT','BSLH','SEMI','SQT','GRAVE','COMMA','DOT','FSLH']],
-    ['Медиа',['C_VOL_UP','C_VOL_DN','C_MUTE','C_PREV','C_NEXT']]
-  ];
-  for(const [name,keys] of keyGroups){
-    const group=document.createElement('optgroup');group.label=name;
-    group.append(...keys.map(k=>new Option(keyLabel('&kp '+k),'&kp '+k)));
-    $('#comboPreset').append(group);
-  }
+  const resultPicker=renderPicker($('#comboPicker'),{mode:'combo',getLayers:()=>get()?.model.layers||[],onPick:binding=>{
+    $('#comboBinding').value=binding;
+    $('#comboResultLabel').textContent=keyLabel(binding,get()?.model.layers||[]);
+  }});
+  function resultLabel(){ $('#comboResultLabel').textContent=keyLabel($('#comboBinding').value,get()?.model.layers||[]); }
   let owner=null,modelRef=null,editing=null,positions=new Set(),layerSig='';
   const msg=(s,err=false)=>{$('#comboStatus').textContent=s;$('#comboStatus').dataset.error=String(err);};
   function selectedLayers(){
@@ -121,7 +113,7 @@ export function initComboEditor({$,get,render,mark,renderKeyboard,toast,pick}){
   }
   function reset(){
     editing=null;positions.clear();$('#comboBinding').value='&kp ESC';$('#comboTimeout').value='50';
-    $('#comboLayer').value='all';$('#comboApply').textContent='Добавить комбо';
+    $('#comboLayer').value='all';$('#comboApply').textContent='Добавить комбо';resultLabel();
   }
   function load(item){
     if(!item.editable){msg('В этом комбо есть нестандартные выражения. Измени их непосредственно в keymap.',true);return;}
@@ -132,11 +124,12 @@ export function initComboEditor({$,get,render,mark,renderKeyboard,toast,pick}){
     if(item.layers.length>1){
       $('#comboLayer').append(new Option('Сохранить текущие слои','keep'));$('#comboLayer').value='keep';
     }
-    $('#comboApply').textContent='Сохранить комбо';drawKeys();
+    $('#comboApply').textContent='Сохранить комбо';resultLabel();drawKeys();
   }
   function refresh(){
     const km=get();$('#comboEditor').hidden=!km;$('#comboNoMap').hidden=!!km;
     if(!km)return;
+    resultPicker.redraw();
     if(owner!==km||modelRef!==km.model){owner=km;modelRef=km.model;reset();}
     const sig=JSON.stringify(km.model.layers.map(l=>l.name));
     if(sig!==layerSig){layerSig=sig;
@@ -160,12 +153,12 @@ export function initComboEditor({$,get,render,mark,renderKeyboard,toast,pick}){
       }));
       $('#comboEmpty').hidden=items.length>0;
     }catch(e){msg(e.message,true);}
-    drawKeys();
+    resultLabel();drawKeys();
   }
   keyboard.onKeyClick(pos=>{if(!get())return;positions.has(pos)?positions.delete(pos):positions.add(pos);drawKeys();});
   $('#comboLayer').onchange=drawKeys;
   $('#comboNew').onclick=()=>{reset();drawKeys();msg('Выбери клавиши для нового комбо.');};
-  $('#comboPreset').onchange=e=>{if(e.target.value)$('#comboBinding').value=e.target.value;e.target.value='';};
+  $('#comboBinding').oninput=resultLabel;
   $('#comboApply').onclick=()=>{
     const km=get();if(!km)return;
     try{

@@ -2,6 +2,8 @@ import {parseKeymap,serializeKeymap} from './keymap.js';
 import {parseCombos} from './combos.js';
 
 const templates = {
+  'macOS · команды':{1:'LG(SPACE)',2:'LG(TAB)',3:'LG(GRAVE)',4:'LG(Q)',5:'LG(H)',13:'LG(C)',14:'LG(V)',15:'LG(X)',16:'LG(Z)',17:'LG(LS(Z))',19:'LC(UP)',20:'LC(DOWN)',21:'LG(LS(N4))',22:'LG(LS(N5))',31:'LG(S)',32:'LG(W)',33:'LG(COMMA)'},
+  'macOS · редактор':{1:'LG(Z)',2:'LG(LS(Z))',3:'LG(S)',4:'LG(A)',5:'LG(F)',13:'LG(X)',14:'LG(C)',15:'LG(V)',16:'LG(D)',17:'DEL',19:'LEFT',20:'SPACE',21:'RIGHT',31:'HOME',32:'C_PP',33:'END'},
   'Навигация': {7:'HOME',8:'UP',9:'END',10:'PG_UP',19:'LEFT',20:'DOWN',21:'RIGHT',22:'PG_DN',31:'INS',32:'DEL',33:'BSPC'},
   'Цифровой блок':{7:'N7',8:'N8',9:'N9',10:'PLUS',19:'N4',20:'N5',21:'N6',22:'MINUS',31:'N1',32:'N2',33:'N3',34:'RET',39:'N0',40:'DOT'},
   'Монтаж':{1:'LC(Z)',2:'LC(LS(Z))',3:'LC(S)',4:'LC(A)',5:'LC(F)',13:'LC(X)',14:'LC(C)',15:'LC(V)',16:'LC(D)',17:'DEL',19:'LEFT',20:'SPACE',21:'RIGHT',31:'HOME',32:'C_PP',33:'END'},

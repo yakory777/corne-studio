@@ -1,6 +1,7 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('cs', {
+  platform: process.platform,
   store: {
     get: () => ipcRenderer.invoke('store:get'),
     set: (patch) => ipcRenderer.invoke('store:set', patch),

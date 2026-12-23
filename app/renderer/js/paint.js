@@ -1,3 +1,4 @@
+import {formatShortcut} from './platform.js';
 import {hexToRgb, mix} from './effects.js';
 import {HOTKEYS,hotkeyFor} from './layer-light.js';
 export const palettes = {
@@ -27,7 +28,7 @@ export function initPaint({$,kb,leds,params,save,layers,labels,active,movie}){
     const layerList=layers();
     const sel=$('#paintScope');sel.replaceChildren(new Option('Все слои','all'));
     layerList.forEach((l,i)=>sel.append(new Option(i+' · '+l.name,String(i))));
-    HOTKEYS.forEach(h=>sel.append(new Option('Горячие клавиши · '+h.name,String(h.id))));
+    HOTKEYS.forEach(h=>sel.append(new Option('Горячие клавиши · '+formatShortcut(h.name),String(h.id))));
     if(scope!=='all'&&!layerList[+scope]&&!hotkeyFor(+scope))scope='all';
     sel.value=scope;
     labels(kb,scope==='all'?active():hotkeyFor(+scope)?0:+scope);

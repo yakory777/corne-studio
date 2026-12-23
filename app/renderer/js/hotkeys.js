@@ -1,7 +1,22 @@
+import { canonicalCombo, getTargetPlatform } from './platform.js';
 // Подсказки горячих клавиш: зажал модификатор — подсвечиваются клавиши, у которых есть действие.
 
 export const HOTKEY_SETS = {
+  macos: {
+    name: 'macOS', os: 'macos', match: [],
+    combos: {
+      Win: { A:'Выделить всё', C:'Копировать', V:'Вставить', X:'Вырезать', Z:'Отменить', S:'Сохранить', F:'Найти', O:'Открыть', N:'Новое окно', P:'Печать', W:'Закрыть окно', Q:'Выйти', H:'Скрыть', M:'Свернуть', T:'Новая вкладка', SPACE:'Spotlight', TAB:'Переключить приложение', GRAVE:'Переключить окно', COMMA:'Настройки' },
+      'Win+Shift': { Z:'Повторить', S:'Сохранить как (если поддерживается)', N:'Новая папка (Finder)', G:'Перейти к папке (Finder)', N3:'Снимок экрана', N4:'Снимок области', N5:'Панель снимков', T:'Вернуть закрытую вкладку' },
+      'Win+Alt': { ESC:'Принудительное завершение' }, 'Ctrl+Win': { Q:'Заблокировать экран' },
+      Ctrl: { UP:'Mission Control', DOWN:'Окна приложения' }, Alt: { LEFT:'На слово влево', RIGHT:'На слово вправо', BSPC:'Удалить слово' }
+    }
+  },
+  'vscode-mac': {
+    name:'VS Code · macOS', os:'macos', match:['visual studio code','code'],
+    combos:{ Win:{P:'Открыть файл',B:'Боковая панель',FSLH:'Комментарий',D:'Следующее совпадение',F:'Найти',S:'Сохранить',W:'Закрыть вкладку',Z:'Отменить'}, 'Win+Shift':{P:'Палитра команд',F:'Поиск по проекту',E:'Проводник',K:'Удалить строку'}, Ctrl:{GRAVE:'Терминал',G:'Перейти к строке'}, Alt:{UP:'Строку вверх',DOWN:'Строку вниз'}, 'Shift+Alt':{F:'Форматировать документ'} }
+  },
   windows: {
+    os:'windows',
     name: 'Windows',
     match: [],
     combos: {
@@ -13,6 +28,7 @@ export const HOTKEY_SETS = {
     },
   },
   vscode: {
+    os:'windows',
     name: 'VS Code',
     match: ['code'],
     combos: {
@@ -23,6 +39,7 @@ export const HOTKEY_SETS = {
     },
   },
   kompas: {
+    os:'windows',
     name: 'КОМПАС-3D',
     match: ['kompas', 'kstudy'],
     note: 'Пока только общие сочетания Windows — дополните своими сочетаниями КОМПАСа в редакторе наборов.',
@@ -57,14 +74,14 @@ export function isModifierBinding(b) {
 }
 
 export function allSets(custom) {
-  return { ...HOTKEY_SETS, ...(custom || {}) };
+  return Object.fromEntries(Object.entries({...HOTKEY_SETS,...(custom||{})}).map(([id,s])=>[id,{...s,combos:Object.entries(s.combos||{}).reduce((out,[k,v])=>{const key=canonicalCombo(k);if(key)out[key]={...out[key],...v};return out;},{})}]));
 }
 
 /** Набор по имени процесса активного окна */
-export function setForProcess(sets, proc) {
+export function setForProcess(sets, proc, os=getTargetPlatform()) {
   const p = (proc || '').toLowerCase();
   for (const [id, s] of Object.entries(sets)) {
-    if ((s.match || []).some((m) => p.startsWith(m.toLowerCase()))) return id;
+    if ((!s.os||s.os===os) && (s.match || []).some((m) => p.startsWith(m.toLowerCase()))) return id;
   }
-  return 'windows';
+  return os==='macos'?'macos':'windows';
 }

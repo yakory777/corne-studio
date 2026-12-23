@@ -1,3 +1,5 @@
+import {isMac,canonicalCombo} from './platform.js';
+import {allSets} from './hotkeys.js';
 import {encodeFrame} from './split-rgb.js';
 import {hexToRgb} from './effects.js';
 const singleHotkeys=[
@@ -47,7 +49,7 @@ export function smartKind(layer) {
 export function layerPositions(layers,index,kind='smart') {
   const hotkey=hotkeyFor(index);
   if(hotkey){
-    const keys=new Set(hotkey.keys.split(' ')),positions=new Set();
+    const keys=new Set(isMac()?Object.keys(allSets().macos.combos[canonicalCombo(hotkey.name)]||{}):hotkey.keys.split(' ')),positions=new Set();
     (layers[0]?.bindings||[]).forEach((b,pos)=>{const m=/^&(?:kp|mt\s+\S+|lt\s+\S+)\s+(\S+)$/.exec(normalized(b));if(m&&keys.has(m[1].toUpperCase()))positions.add(pos);});
     return {positions,kind:'hotkeys'};
   }

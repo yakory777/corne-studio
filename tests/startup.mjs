@@ -8,6 +8,7 @@ import { initSlots } from '../app/renderer/js/slot-studio.js';
 import * as bank from '../app/renderer/js/bank.js';
 import * as layout from '../app/renderer/js/layout.js';
 import * as effects from '../app/renderer/js/effects.js';
+import * as platform from '../app/renderer/js/platform.js';
 import * as hotkeys from '../app/renderer/js/hotkeys.js';
 import { DEFAULT_LAYERS } from '../app/renderer/js/default-keymap.js';
 import { buildGallery, names as fxNames } from '../app/renderer/js/builtin.js';
@@ -38,7 +39,7 @@ const cs={
 const commands=[];
 let reachedAutoConnect=false;
 const context={
-  initComboEditor,parseKeymap,serializeKeymap,keyLabel,initSlots,audio:null,...bank,...layout,...effects,...hotkeys,DEFAULT_LAYERS,fxNames,buildGallery,initPalette,initPaint,
+  initComboEditor,parseKeymap,serializeKeymap,keyLabel,initSlots,audio:null,...bank,...layout,...effects,...hotkeys,...platform,DEFAULT_LAYERS,fxNames,buildGallery,initPalette,initPaint,
   document,window:{cs,addEventListener:noop},performance,structuredClone,Option,
   navigator:{serial:{addEventListener:noop,getPorts:async()=>{reachedAutoConnect=true;return []}}},
   Link:class extends EventTarget {connected=true;write(){} async request(c){commands.push(c);return 'OK RGB'}},
@@ -251,7 +252,16 @@ await press("layerViewCombos");assert.equal(ids.get("#comboFold").hidden,false);
 ids.get('#comboKb').keyClick(1);ids.get('#comboKb').keyClick(2);ids.get('#comboBinding').value='&kp ESC';ids.get('#comboTimeout').value='50';ids.get('#comboLayer').value='0';
 await press('comboApply');
 const mapped=runInNewContext("serializeKeymap(state.keymap.model)",context);
-assert.equal(parseCombos(mapped).items[0].binding,'&kp ESC');
-assert.deepEqual(parseCombos(mapped).items[0].positions,[1,2]);
-assert.deepEqual(parseCombos(mapped).items[0].layers,[0]);
+const addedCombo=parseCombos(mapped).items.find(c=>c.binding==='&kp ESC'&&c.positions.join(',')==='1,2');
+assert.ok(addedCombo);
+assert.deepEqual(addedCombo.layers,[0]);
 console.log('PASS: app combo editor generates Q+W → Escape scoped to QWERTY');
+ids.get('#targetOS').value='macos';
+ids.get('#targetOS').onchange();
+assert.equal(ids.get('#hkWinLabel').textContent,'⌘ Cmd');
+assert.equal(ids.get('#hkAltLabel').textContent,'⌥ Option');
+assert.equal(ids.get('#hkSetTag').textContent,'macOS');
+ids.get('#targetOS').value='windows';
+ids.get('#targetOS').onchange();
+assert.equal(ids.get('#hkWinLabel').textContent,'Win');
+console.log('PASS: target platform switch in running app');
