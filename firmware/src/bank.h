@@ -10,7 +10,7 @@
 #define BANK_ALT 33
 #define BANK_GUI 34
 #define BANK_SHIFT 35
-#define BANK_TRIGGER_LIMIT 36
+#define BANK_TRIGGER_LIMIT 47
 #define BANK_MOVIE 249
 #define BANK_LOCAL 0x10
 #define BANK_REMOTE 0x20
@@ -99,10 +99,19 @@ static inline int bank_pick(const struct bank_record *slots,const struct bank_la
 static inline int bank_pick_mod(const struct bank_record *slots,const struct bank_layer *layers,int base,int layer,uint8_t mods) {
     if (base<0 || base>=BANK_SLOTS) return -1;
     const uint8_t masks[]={0x11,0x44,0x88,0x22};
-    for (int i=0;i<4;i++) if (mods&masks[i]) {
+    /* Preserve 32..35, add all 11 multi-modifier subsets. */
+    const uint8_t chords[]={1,2,4,8,3,5,9,6,10,12,7,11,13,14,15};
+    unsigned down=0;
+    for (int i=0;i<4;i++) if (mods&masks[i]) down|=1u<<i;
+    int best=-1,weight=0;
+    for (int i=0;i<15;i++) if ((down&chords[i])==chords[i]) {
+        unsigned b=chords[i];int n=0;
+        while (b) { n+=(int)(b&1u); b>>=1; }
+        if (n<=weight) continue;
         int index=bank_find_layer(layers,base,BANK_CTRL+i);
-        if (index>=0) return index;
+        if (index>=0) { best=index;weight=n; }
     }
+    if (best>=0) return best;
     return bank_pick(slots,layers,base,layer);
 }
 static inline bool bank_id_valid(unsigned id,const struct bank_record *r) {

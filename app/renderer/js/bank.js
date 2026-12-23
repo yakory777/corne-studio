@@ -45,7 +45,7 @@ export function layerEntries(info) {
   if(typeof raw!=='string'||!/^([0-9a-f]{8}){16}$/i.test(raw))return null;
   return raw.match(/.{8}/g).map((v,index)=>({
     index,slot:parseInt(v.slice(0,2),16),layer:parseInt(v.slice(2,4),16),crc:v.slice(4)
-  })).filter(v=>v.slot<16&&v.layer<36);
+  })).filter(v=>v.slot<16&&v.layer<47);
 }
 export async function writeBank(link,slot,{frames,period,layer,hold=false,panels=[],only=false},progress,capacity=4) {
   const mask=(panels[0]?1:0)+(panels[1]?2:0)+(only?4:0);
@@ -55,7 +55,7 @@ export async function writeBank(link,slot,{frames,period,layer,hold=false,panels
       p.frames.length!==8||!p.frames.every(f=>/^[0-9a-f]{256}$/i.test(f)))))throw Error('Проверьте кадры OLED');
   if(!Number.isInteger(slot)||slot<0||slot>=capacity||![4,16].includes(capacity)||frames.length<1||frames.length>8||
       !frames.every(f=>/^[0-9a-f]{324}$/i.test(f))||!Number.isInteger(period)||period<400||period>60000||
-      !Number.isInteger(layer)||(layer!==255&&(layer<0||layer>35)))throw Error('Некорректный профиль');
+      !Number.isInteger(layer)||(layer!==255&&(layer<0||layer>46)))throw Error('Некорректный профиль');
   for(const [i,frame] of frames.entries()) {
     progress('Передаю кадр '+(i+1)+' из '+frames.length+'…');
     await link.request('BANK FRAME '+i+' '+frame);

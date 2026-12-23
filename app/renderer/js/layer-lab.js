@@ -1,4 +1,5 @@
 import {parseKeymap,serializeKeymap} from './keymap.js';
+import {parseCombos} from './combos.js';
 
 const templates = {
   'Навигация': {7:'HOME',8:'UP',9:'END',10:'PG_UP',19:'LEFT',20:'DOWN',21:'RIGHT',22:'PG_DN',31:'INS',32:'DEL',33:'BSPC'},
@@ -32,6 +33,7 @@ export function removeLast(model){
   if(/:\s*$/.test(text.slice(0,layers.at(-1).nodeStart))) throw Error('Именованный узел с меткой нельзя удалить автоматически');
   if(layers.length<2) throw Error('Базовый слой нужен клавиатуре');
   const last=layers.at(-1), n=layers.length-1;
+  if(parseCombos(text).items.some(c=>c.layers.includes(n)))throw Error('Сначала убери ссылки на этот слой в комбо-нажатиях.');
   const rest=text.slice(0,last.nodeStart)+text.slice(last.nodeEnd);
   const mask=rest.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,'');
   if(new RegExp('&(?:mo|lt|tog|to|sl|sk_layer)\\s+'+n+'(?![0-9])').test(mask)||/if-layers|then-layer|#define\s+\w+\s+\d+/.test(mask))

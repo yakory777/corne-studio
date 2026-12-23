@@ -1,14 +1,24 @@
 import {encodeFrame} from './split-rgb.js';
 import {hexToRgb} from './effects.js';
-export const HOTKEYS=[
-  {id:32,name:'Ctrl',mask:0x11,keys:'C V X Z A S F Y P N O W T R B I U H G D'},
-  {id:33,name:'Alt',mask:0x44,keys:'TAB F4 LEFT RIGHT SPACE'},
-  {id:34,name:'Win',mask:0x88,keys:'E R D L S TAB LEFT RIGHT UP DOWN'},
-  {id:35,name:'Shift',mask:0x22,keys:'HOME END LEFT RIGHT UP DOWN TAB DEL INS'}
+const singleHotkeys=[
+  {id:32,name:'Ctrl',mask:0x11,bits:1,keys:'C V X Z A S F Y P N O W T R B I U H G D'},
+  {id:33,name:'Alt',mask:0x44,bits:2,keys:'TAB F4 LEFT RIGHT SPACE'},
+  {id:34,name:'Win',mask:0x88,bits:4,keys:'E R D L S TAB LEFT RIGHT UP DOWN'},
+  {id:35,name:'Shift',mask:0x22,bits:8,keys:'HOME END LEFT RIGHT UP DOWN TAB DEL INS'}
 ];
+const multiBits=[3,5,9,6,10,12,7,11,13,14,15];
+export const HOTKEYS=[...singleHotkeys,...multiBits.map((bits,i)=>({
+  id:36+i,bits,mask:singleHotkeys.filter(h=>bits&h.bits).reduce((m,h)=>m|h.mask,0),
+  name:[1,8,2,4].filter(b=>bits&b).map(b=>singleHotkeys.find(h=>h.bits===b).name).join('+'),
+  keys:'',
+}))];
+export const hotkeyFromBits=bits=>HOTKEYS.find(h=>h.bits===bits);
 export const hotkeyFor=id=>HOTKEYS.find(h=>h.id===id);
 export function modifierProfile(mods,available){
-  return HOTKEYS.find(h=>(Number(mods)&h.mask)&&available.includes(h.id))?.id;
+  const bits=singleHotkeys.reduce((b,h)=>b|((Number(mods)&h.mask)?h.bits:0),0);
+  const weight=v=>v.toString(2).replace(/0/g,'').length;
+  return HOTKEYS.filter(h=>available.includes(h.id)&&(bits&h.bits)===h.bits)
+    .sort((a,b)=>weight(b.bits)-weight(a.bits)||a.id-b.id)[0]?.id;
 }
 const normalized=s=>String(s||'').trim().replace(/\s+/g,' ');
 const symbols=new Set('EXCL EXCLAMATION AT HASH POUND DLLR DOLLAR PRCNT PERCENT CARET AMPS AMPERSAND ASTRK ASTERISK LPAR RPAR LEFT_PARENTHESIS RIGHT_PARENTHESIS MINUS EQUAL LBKT RBKT LBRC RBRC LEFT_BRACKET RIGHT_BRACKET LEFT_BRACE RIGHT_BRACE BSLH BACKSLASH GRAVE TILDE UNDER UNDERSCORE PLUS PIPE COLON SEMI SEMICOLON SQT SINGLE_QUOTE DQT DOUBLE_QUOTE COMMA DOT PERIOD FSLH SLASH QMARK QUESTION LESS GREATER LT GT KP_PLUS KP_MINUS KP_MULTIPLY KP_DIVIDE KP_DOT KP_EQUAL'.split(' '));

@@ -325,3 +325,17 @@ svg.kb { width: 100%; height: auto; display: block; user-select: none; }
 .layer-workspace .layer-actions{padding:8px 12px;margin:8px 0;background:transparent}
 .layer-workspace .layer-actions .hint{margin:4px 0}
 .layer-workspace #bankLayerStatus{margin:4px 0}
+
+.hotkey-builder-controls label{gap:6px;display:inline-flex;align-items:center}
+.hotkey-builder-controls select{max-width:230px}
+.combo-card>summary{cursor:pointer;font-weight:600;font-size:15px}
+.combo-card .combo-form{border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}
+#comboKb{max-width:760px;margin:8px auto}
+#comboKb .key.combo-selected rect:first-child{fill:#294d4a;stroke:var(--accent2);stroke-width:4}
+.combo-item{padding:9px 0;border-bottom:1px solid var(--line)}
+#comboTimeout{width:75px}
+#comboBinding{width:180px;max-width:100%}
+#comboStatus[data-error=true]{color:var(--err)}
+
+.layer-view-switch{margin:12px 0}
+.combo-card .combo-form{background:var(--bg)}

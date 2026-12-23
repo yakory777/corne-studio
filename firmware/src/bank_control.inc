@@ -2,6 +2,7 @@
 static struct bank_record staged[2];
 static unsigned target, received, logical_slot;
 static bool deleting;
+static int dropping=-1;
 static unsigned movie_frames[2];
 static bool writing_bank;
 
@@ -54,6 +55,17 @@ void bank_complete(bool ok) {
     }
     writing_bank=false;
     received=0;
+    if (dropping>=0) {
+        const int layer=dropping;dropping=-1;
+        if (!bank_slot_used(logical_slot) && fx.mode==FX_COUNT+logical_slot) {
+            if (fx_command(RGB_EFS_CMD,0,-1,0,0)<0 ||
+                settings_save_one("csfx/state",&fx,sizeof(fx))) {
+                ct_printf("ERR BANK selection");return;
+            }
+        }
+        ct_printf("OK BANK DROP %u %d",logical_slot,layer);
+        return;
+    }
     if (target>=BANK_SLOTS) {
         /* Keep the current slot and its OLED playback untouched when editing a layer. */
         if (fx.mode!=FX_COUNT+logical_slot) {
@@ -110,6 +122,20 @@ static const char *cmd_bank(char *args) {
         return NULL;
     }
     if (!strcmp(op,"PLAY")) return bank_select(bank_number(&args,BANK_SLOTS-1));
+    if (!strcmp(op,"DROP")) {
+        int slot=bank_number(&args,BANK_SLOTS-1);
+        int layer=bank_number(&args,BANK_TRIGGER_LIMIT-1);
+        if (slot<0 || layer<BANK_CTRL || *args) return "ERR BANK parameters";
+        const int physical=bank_find_layer(bank_layers,slot,layer);
+        if (physical<0) return "ERR BANK empty";
+        memset(staged,0,sizeof(staged));
+        for (int i=0;i<2;i++) {
+            staged[i].version=3;staged[i].layer=BANK_ALL;
+            bank_set(staged[i].period,1000);bank_set(staged[i].crc,bank_crc(&staged[i]));
+        }
+        received=0;logical_slot=slot;target=physical;deleting=false;dropping=layer;
+        writing_bank=true;bank_upload(target,&staged[1]);return "";
+    }
     if (!strcmp(op,"DELETE")) {
         int slot=bank_number(&args,BANK_SLOTS-1);
         if (slot<0) return "ERR BANK parameters";
@@ -122,7 +148,7 @@ static const char *cmd_bank(char *args) {
         }
         received=0;
         logical_slot=slot;
-        deleting=true;
+        deleting=true;dropping=-1;
         int first=bank_find_layer(bank_layers,slot,BANK_ALL);
         target=first<0?(unsigned)slot:(unsigned)first;
         writing_bank=true;
@@ -186,7 +212,7 @@ static const char *cmd_bank(char *args) {
         bank_set(r->crc,bank_crc(r));
     }
     logical_slot=slot;
-    deleting=false;
+    deleting=false;dropping=-1;
     target=physical;
     writing_bank=true;
     bank_upload(target,&staged[1]);

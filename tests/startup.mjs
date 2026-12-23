@@ -2,6 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { initComboEditor, parseCombos } from '../app/renderer/js/combos.js';
+import { parseKeymap, serializeKeymap, keyLabel } from '../app/renderer/js/keymap.js';
 import { initSlots } from '../app/renderer/js/slot-studio.js';
 import * as bank from '../app/renderer/js/bank.js';
 import * as layout from '../app/renderer/js/layout.js';
@@ -19,7 +21,7 @@ function element(){
   return {
     children:[],style:{setProperty:noop},dataset:{},classList:{add:noop,toggle:noop,remove:noop},
     value:'',addEventListener:noop,setAttribute:noop,
-    append(...items){this.children.push(...items)},
+    append(...items){this.children.push(...items)},appendChild(item){this.children.push(item)},
     replaceChildren(...items){this.children=items},
     querySelector:element,getContext:()=>({fillRect:noop,fillText:noop})
   };
@@ -36,15 +38,15 @@ const cs={
 const commands=[];
 let reachedAutoConnect=false;
 const context={
-  initSlots,audio:null,...bank,...layout,...effects,...hotkeys,DEFAULT_LAYERS,fxNames,buildGallery,initPalette,initPaint,
+  initComboEditor,parseKeymap,serializeKeymap,keyLabel,initSlots,audio:null,...bank,...layout,...effects,...hotkeys,DEFAULT_LAYERS,fxNames,buildGallery,initPalette,initPaint,
   document,window:{cs,addEventListener:noop},performance,structuredClone,Option,
   navigator:{serial:{addEventListener:noop,getPorts:async()=>{reachedAutoConnect=true;return []}}},
   Link:class extends EventTarget {connected=true;write(){} async request(c){commands.push(c);return 'OK RGB'}},
   renderKeyboard:el=>({setLabel:noop,setIndex:noop,setKeyColor:noop,setClass:noop,
     clearClass:noop,setLed:noop,onKeyClick:fn=>{el.keyClick=fn;}}),
-  initLayers:noop,renderPicker:noop,initStats:noop,initBuild:noop,initTrainer:noop,
+  initLayers:()=>({mark:noop,refresh:noop}),renderPicker:noop,initStats:noop,initBuild:noop,initTrainer:noop,
   initProfiles:noop,initDuo:noop,initGames:noop,initAchievements:noop,initTools:noop,
-  setInterval:noop,clearInterval:noop,requestAnimationFrame:noop
+  setTimeout:noop,setInterval:noop,clearInterval:noop,requestAnimationFrame:noop
 };
 await runInNewContext(source,context,{filename:'app/renderer/js/app.js'});
 assert.ok(reachedAutoConnect,'init must reach the final autoConnect call');
@@ -212,3 +214,44 @@ await press('lightReadyTab');
 assert.equal(ids.get('#lightReadyPane').hidden,false);
 assert.equal(ids.get('#lightCustomPane').hidden,true);
 console.log('PASS: simple two-tab UI, direct brush, erase/undo, independent drafts, exact saved RGB, modifier record and return to normal');
+
+const combos=[];context.trackCombo=c=>combos.push(c);
+runInNewContext(`
+state.info={side:'left',fw:'0.8.4',hotkeys:'2',mods:'0',slot:'0',bank:'255,'+Array(15).fill(-1).join(','),bmeta:'011234'+'000000'.repeat(15),blayers:'0001432100204321'+'ffff0000'.repeat(14)};
+link.request=async cmd=>{trackCombo(cmd);return cmd.startsWith('BANK SAVE')?'OK BANK SAVE 0 4321':'OK BANK';};
+refreshBank();
+`,context);
+await press('lightCustomTab');
+ids.get('#hkCtrl').checked=true;ids.get('#hkShift').checked=true;
+ids.get('#hkAlt').checked=false;ids.get('#hkWin').checked=false;
+ids.get('#hkKey').value=String(DEFAULT_LAYERS[0].bindings.indexOf('&kp S'));
+ids.get('#brush').value='#ffee00';await press('hkAdd');
+assert.equal(ids.get('#layerAutoTarget').value,'38'); // Ctrl+Shift
+assert.equal(ids.get('#paintScope').value,'38');
+const sPos=DEFAULT_LAYERS[0].bindings.indexOf('&kp S');
+let chord=runInNewContext("slotStudio.colors()",context);
+assert.deepEqual([...chord[ledAt(sPos)]],[255,238,0]);
+ids.get('#hkKey').value=String(DEFAULT_LAYERS[0].bindings.indexOf('&kp C'));
+ids.get('#brush').value='#ff00aa';await press('hkAdd');
+chord=runInNewContext("slotStudio.colors()",context);
+assert.deepEqual([...chord[ledAt(sPos)]],[255,238,0]);
+assert.deepEqual([...chord[ledAt(DEFAULT_LAYERS[0].bindings.indexOf('&kp C'))]],[255,0,170]);
+await press('layerAutoSave');
+assert.equal(combos.at(-1),'BANK SAVE 0 38 1000 1');
+runInNewContext("state.info.blayers='000143210020432100264321'+'ffff0000'.repeat(13);state.info.mods='3';refreshBank()",context);
+assert.equal(runInNewContext("slotStudio.shownLayer()",context),38);
+runInNewContext("state.info.mods='1';refreshBank()",context);
+assert.equal(runInNewContext("slotStudio.shownLayer()",context),32);
+await press('hkDrop');
+assert.equal(combos.at(-1),'BANK DROP 0 38');
+console.log('PASS: add keys to Ctrl+Shift profile, preserve colors, save and select most specific chord, delete only chord');
+context.comboSource=readFileSync('config/corne.keymap','utf8');
+runInNewContext("state.keymap={model:parseKeymap(comboSource),cur:0,sel:null,dirty:false};comboEditor.refresh()",context);
+await press("layerViewCombos");assert.equal(ids.get("#comboFold").hidden,false);assert.equal(ids.get("#layerKeyPane").hidden,true);
+ids.get('#comboKb').keyClick(1);ids.get('#comboKb').keyClick(2);ids.get('#comboBinding').value='&kp ESC';ids.get('#comboTimeout').value='50';ids.get('#comboLayer').value='0';
+await press('comboApply');
+const mapped=runInNewContext("serializeKeymap(state.keymap.model)",context);
+assert.equal(parseCombos(mapped).items[0].binding,'&kp ESC');
+assert.deepEqual(parseCombos(mapped).items[0].positions,[1,2]);
+assert.deepEqual(parseCombos(mapped).items[0].layers,[0]);
+console.log('PASS: app combo editor generates Q+W → Escape scoped to QWERTY');

@@ -1,4 +1,5 @@
-import {layerPositions,layerProfile,HOTKEYS,hotkeyFor,modifierProfile} from './layer-light.js';
+import {layerPositions,layerProfile,HOTKEYS,hotkeyFor,hotkeyFromBits,modifierProfile} from './layer-light.js';
+import {keyLabel} from './keymap.js';
 import {readSlots,slotMeta,layerEntries,writeBank,bankErrors} from './bank.js';
 import {blank,colorAt,frameColors,paintMovie,clipPreset,panelPreset,drawPanel,decodePanel,thumbnail,toDevice} from './slot-media.js';
 
@@ -39,6 +40,40 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
   let following=false,autoSignature='',editorOpen=false,editingKey=null;
   const layerDrafts=new Map();
   const target=()=>Number($('#layerAutoTarget').value);
+  const supported=h=>Number(info().hotkeys)>=(h.id>=36?2:1);
+  const modifiers=[['hkCtrl',1],['hkAlt',2],['hkWin',4],['hkShift',8]];
+  const builderCombination=()=>hotkeyFromBits(modifiers.reduce((b,[id,bit])=>b|($('#'+id).checked?bit:0),0));
+  let keySignature='';
+  function refreshBuilder(){
+    const base=layers()[0]?.bindings||[],sig=JSON.stringify(base),sel=$('#hkKey');
+    if(sig!==keySignature){const prev=sel.value;keySignature=sig;
+      sel.replaceChildren(new Option('Без отдельной клавиши',''),...base.map((b,i)=>new Option(keyLabel(b,layers())+' · № '+(i+1),String(i))));
+      sel.value=prev!==''&&base[Number(prev)]?prev:'';
+    }
+    const hotkey=builderCombination(),pos=sel.value===''?null:Number(sel.value);
+    $('#hkAdd').disabled=pending||!hotkey;
+    $('#hkSummary').textContent=hotkey?hotkey.name+(pos!==null&&base[pos]?' + '+keyLabel(base[pos],layers()):'')+' · '+(supported(hotkey)?'доступно для записи':'для записи нужна прошивка '+(hotkey.id>=36?'0.8.4':'0.8.3')):'Выбери хотя бы один модификатор.';
+    $('#hkDrop').hidden=!hotkeyFor(target());
+    $('#hkDrop').disabled=pending||Number(info().hotkeys)<2||!variants(selected()).some(v=>v.layer===target());
+  }
+  for(const [id] of modifiers)$('#'+id).onchange=refreshBuilder;
+  $('#hkKey').onchange=refreshBuilder;
+  $('#hkAdd').onclick=()=>{
+    if(pending)return;
+    const h=builderCombination();if(!h)return;
+    const pos=$('#hkKey').value===''?null:Number($('#hkKey').value);
+    const k=draftKey(selected(),h.id),same=editingKey===k&&movieOn();
+    const existed=same||layerDrafts.has(k)||!!layerCache(selected(),h.id)?.profile;
+    if(!same){$('#layerAutoTarget').value=String(h.id);openLayer();}
+    if(pos!==null){
+      if(!existed)clip={frames:[blank],period:1000,hold:false};
+      const l=leds.find(l=>l.pos===pos);
+      if(l)replaceFrame(paintMovie(clip.frames[cursor],{[l.half+l.index]:$('#brush').value||'#59ecff'}));
+    }
+    status('Сочетание '+h.name+' готово. Добавляй клавиши кистью и запиши в слот.');
+    refresh();
+  };
+  $('#hkDrop').onclick=()=>run('drop');
   const draftKey=(i=selected(),l=target())=>main()+i+':'+l;
   function rememberDraft(){
     if(editingKey&&movieOn())layerDrafts.set(editingKey,{clip:structuredClone(clip),cursor});
@@ -83,10 +118,11 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
       sel.value=prev==='255'||hotkeyFor(Number(prev))||(list[Number(prev)]&&prev!=='')?prev:String(list.length>1?1:0);
     }
     const shortcuts=$('#hotkeyChoices');
-    shortcuts.replaceChildren(...HOTKEYS.map(h=>{
+    shortcuts.replaceChildren(...HOTKEYS.filter(h=>h.id<36||target()===h.id||variants(selected()).some(v=>v.layer===h.id)||layerDrafts.has(draftKey(selected(),h.id))).map(h=>{
       const b=action(h.name,()=>{if(!pending){sel.value=String(h.id);openLayer();}});
       if(target()===h.id)b.className+=' active';b.disabled=pending;return b;
     }));
+    refreshBuilder();
     let count=0;
     const kind=$('#layerAutoKind').value||'smart',hotkey=hotkeyFor(target());
     try{if((kind!=='manual'||hotkey)&&target()!==255)count=layerPositions(list,target(),kind).positions.size;}catch{}
@@ -95,7 +131,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     $('#layerAutoPreview').disabled=pending||!count||(kind==='manual'&&!hotkey);
     $('#layerAutoKind').disabled=!!hotkey;
     $('#layerAutoTarget').disabled=pending;
-    $('#layerAutoSave').disabled=pending||!link.connected||!readSlots(info())||!layerEntries(info())||displayOnly()||!!hotkey&&info().hotkeys!=='1';
+    $('#layerAutoSave').disabled=pending||!link.connected||!readSlots(info())||!layerEntries(info())||displayOnly()||!!hotkey&&!supported(hotkey);
     $('#layerAutoSave').textContent=hotkey?'Записать '+hotkey.name+' и проверить':target()===255?'Записать общий фон':'Записать слой и проверить';
     const i=info(),l=shownLayer();
     const cached=layerCache(Number(i.slot),l)?.profile||entry(Number(i.slot))?.profile;
@@ -103,7 +139,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
     $('#layerAutoStatus').textContent=following?
       'Активная раскраска: '+label(l)+' · '+(+i.slot>=0?'слот '+(+i.slot+1):'слот не включён')+
       (i.bankrec!==undefined?' · запись '+i.bankrec:'')+(i.host_led==='1'?' · поток ПК ещё активен':' · управление прошивкой')+(hasPreview?'':' · нет локальной копии кадра'):
-      hotkey?info().hotkeys!=='1'?'Для автономных горячих клавиш обнови обе платы до 0.8.3. Рисовать можно уже сейчас.':'При удержании '+hotkey.name+' включится эта раскраска. При отпускании вернётся предыдущий слой.':target()===255?'Общий фон включён, когда для активного слоя нет отдельной раскраски.':
+      hotkey?!supported(hotkey)?'Для записи сочетания обнови обе платы до '+(hotkey.id>=36?'0.8.4':'0.8.3')+'. Рисовать можно уже сейчас.':'При удержании '+hotkey.name+' включится эта раскраска. При отпускании вернётся предыдущий слой.':target()===255?'Общий фон включён, когда для активного слоя нет отдельной раскраски.':
       'Раскрась клавиши. При удержании слоя включится его рисунок; при отпускании — общий фон. Если слот пуст, общий фон будет создан из текущего эффекта с ПК.';
   }
   function createAuto(){
@@ -422,7 +458,7 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
         wire=toDevice(profile,leds,main(),cal());
         mask=(wire.panels[0]?1:0)|(wire.panels[1]?2:0)|(profile.only?4:0);
         const all=layerEntries(info());
-        if(hotkeyFor(profile.layer)&&info().hotkeys!=='1')throw Error('Для горячих клавиш обнови обе платы до 0.8.3.');
+        if(hotkeyFor(profile.layer)&&!supported(hotkeyFor(profile.layer)))throw Error('Для этого сочетания обнови обе платы до 0.8.4.');
         if(profile.layer!==255&&!all)throw Error('Для записи отдельных слоёв обнови обе платы до 0.8.1.');
         const existing=profile.layer===255?!!metadata(i)?.count || (slots.length===4&&slots[i]>=0):
           variants(i).some(v=>v.layer===profile.layer);
@@ -434,10 +470,15 @@ export function initSlots({$,leds,settings,saveSettings,info,link,main,cal,paint
         if((existing||dark)&&!window.confirm((dark?'В выбранном профиле светодиоды погаснут. ':'')+
           (existing?'Заменить ':'Записать ')+label(profile.layer)+' в слоте '+(i+1)+' на обеих платах? Остальные слои не изменятся.'))return;
       }
+      if(op==='drop'&&(!hotkeyFor(target())||Number(info().hotkeys)<2||!window.confirm('Удалить раскраску '+label(target())+' из выбранного слота?')))return;
       if(op==='delete'&&!window.confirm('Удалить слот '+(i+1)+' с обеих плат?'))return;
       pending=true;refresh();status('Жду ответа клавиатуры…');
       if(['play','save'].includes(op)&&!(mask&4))await prepare();
-      if(op==='delete'){
+      if(op==='drop'){
+        const l=target();await link.request('BANK DROP '+i+' '+l,'OK BANK DROP '+i+' '+l,45000);
+        if(memory[k]?.layers)delete memory[k].layers[l];layerDrafts.delete(draftKey(i,l));
+        editingKey=null;await persist();status('Раскраска сочетания удалена. Остальные слои и OLED сохранены.');
+      }else if(op==='delete'){
         await link.request('BANK DELETE '+i,'OK BANK DELETE '+i,45000);
         delete memory[k];for(const d of layerDrafts.keys())if(d.startsWith(k+':'))layerDrafts.delete(d);editingKey=null;await persist();$('#bankName').value='';status('Слот удалён с обеих плат.');
       }else if(op==='stop'){

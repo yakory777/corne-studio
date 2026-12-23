@@ -21,7 +21,7 @@
     <button class="nav-btn" data-tab="stats"><span>▤</span>Статистика</button>
     <button class="nav-btn" data-tab="firmware"><span>⇩</span>Прошивка</button>
     <button class="nav-btn" data-tab="debug"><span>⚙</span>Дебаг</button>
-    <div class="nav-foot" id="navFoot">v0.10.3</div>
+    <div class="nav-foot" id="navFoot">v0.10.4</div>
   </aside>
 
   <main>
@@ -111,6 +111,11 @@
           <button class="btn" id="kmPdf">Шпаргалка PDF</button>
           <span class="muted" id="kmPath">Файл не открыт</span>
         </div>
+        <div class="lighting-switch layer-view-switch" role="group" aria-label="Редактор раскладки">
+          <button class="btn lighting-view active" id="layerViewKeys" aria-pressed="true">Клавиши и слои</button>
+          <button class="btn lighting-view" id="layerViewCombos" aria-pressed="false">Комбо-нажатия</button>
+        </div>
+        <div id="layerKeyPane">
         <div id="layerLab" hidden>
           <div class="row wrap"><button class="btn primary" id="kmAdd">＋ Слой</button><button class="btn" id="kmEnter">Вход на слой</button>
           <button class="btn" id="kmDrop" title="Удалять можно последний слой без ссылок">Удалить последний</button><span class="grow"></span>
@@ -130,6 +135,27 @@
         <p class="hint">Клик по клавише — редактировать привязку (<code>&amp;kp A</code>, <code>&amp;mo 1</code>, <code>&amp;trans</code>, <code>&amp;bt BT_SEL 0</code>…).
           После сохранения закоммитьте файл в репозиторий и прошейте новую сборку на вкладке «Прошивка».
           При подключённой клавиатуре активный слой и нажатия видны прямо здесь.</p>
+        </div>
+      <div class="combo-card" id="comboFold" hidden>
+        <p class="hint">Нажми две или больше клавиши почти одновременно, чтобы выполнить другое действие. Например, Q + W → Esc.</p>
+        <p id="comboNoMap" class="hint">Открой файл раскладки corne.keymap, чтобы добавлять комбо.</p>
+        <div id="comboEditor" hidden>
+          <div class="row wrap"><b>Мои комбо</b><span class="grow"></span><button class="btn" id="comboNew">＋ Новое комбо</button></div>
+          <div id="comboList"></div><p class="hint" id="comboEmpty">Комбо пока нет.</p>
+          <div class="combo-form">
+            <div class="row wrap"><b id="comboKeys">Выбери клавиши</b><span class="grow"></span><label>Слой <select id="comboLayer"></select></label></div>
+            <div id="comboKb" class="kb-wrap"></div>
+            <div class="row wrap"><label>Результат <input id="comboBinding" class="mono" value="&amp;kp ESC" aria-label="Действие комбо"></label>
+              <select id="comboPreset" aria-label="Выбрать результат комбо"><option value="">Выбрать клавишу…</option><option value="&amp;kp ESC">Esc</option><option value="&amp;kp TAB">Tab</option><option value="&amp;kp RET">Enter</option><option value="&amp;kp BSPC">Backspace</option><option value="&amp;kp DEL">Delete</option><option value="&amp;kp LC(C)">Ctrl+C</option><option value="&amp;kp LC(V)">Ctrl+V</option><option value="&amp;kp LC(LS(S))">Ctrl+Shift+S</option><option value="&amp;kp F12">F12</option><option value="&amp;kp C_PP">Play / Pause</option></select>
+              <label>Интервал, мс <input id="comboTimeout" type="number" min="10" max="500" value="50"></label>
+              <button class="btn primary" id="comboApply">Добавить комбо</button>
+            </div>
+            <p class="hint">Например: &amp;kp ESC, &amp;kp LC(C), &amp;mo 1. Интервал — насколько быстро нужно нажать выбранные клавиши вместе.</p>
+          </div>
+          <div class="hint" id="comboStatus" role="status"></div>
+          <p class="hint">Изменения вступят в силу после сохранения corne.keymap и сборки новой прошивки.</p>
+        </div>
+      </div>
       </div>
     </section>
 
@@ -211,6 +237,18 @@
               <div class="row wrap"><b>2. Выбери слой</b><label>Слой <select id="layerAutoTarget"></select></label><span id="layerAutoCount" class="muted"></span></div>
               <div id="bankLayerList" class="row wrap"></div>
               <div class="row wrap"><span class="muted">Горячие клавиши</span><div id="hotkeyChoices" class="row wrap"></div></div>
+              <details id="hotkeyBuilder" class="light-more"><summary>＋ Добавить своё сочетание</summary>
+                <div class="row wrap hotkey-builder-controls">
+                  <label class="check"><input type="checkbox" id="hkCtrl" checked> Ctrl</label>
+                  <label class="check"><input type="checkbox" id="hkShift"> Shift</label>
+                  <label class="check"><input type="checkbox" id="hkAlt"> Alt</label>
+                  <label class="check"><input type="checkbox" id="hkWin"> Win</label>
+                  <label>Подсветить <select id="hkKey"></select></label>
+                  <button class="btn primary" id="hkAdd">Добавить в раскраску</button>
+                </div>
+                <div class="hint" id="hkSummary"></div>
+                <p class="hint">Например, Ctrl + Shift → S. При удержании Ctrl и Shift загорится S. Добавляй другие клавиши в тот же рисунок и выбирай цвет кисти.</p>
+              </details>
               <div class="hint" id="bankLayerStatus"></div>
               <div class="row wrap brush-bar"><b>3. Раскрась клавиши</b><label>Цвет кисти <input type="color" value="#59ecff" id="brush"></label>
                 <label class="check"><input type="checkbox" id="erase"> Ластик</label><button class="btn" id="paintUndo">Отменить</button><button class="btn" id="paintClear">Очистить</button><span class="grow"></span><button class="btn primary" id="layerAutoSave">Записать слой и проверить</button></div>
@@ -235,7 +273,7 @@
           <div class="row wrap"><input type="color" id="paint1" value="#0025ee" title="Первый цвет"><input type="color" id="paint2" value="#b213ff" title="Второй цвет"><input type="color" id="paint3" value="#ff7a00" title="Третий цвет"><button class="btn" id="paintCustom">Своя палитра</button></div></details>
             </div>
             <details class="light-more"><summary>Дополнительно: анимации, OLED и управление слотами</summary>
-              <div class="row wrap"><button class="btn" id="bankRename">Переименовать</button><button class="btn" id="bankCopy">Копировать</button><button class="btn" id="bankDelete">Удалить слот</button></div>
+              <div class="row wrap"><button class="btn" id="bankRename">Переименовать</button><button class="btn" id="bankCopy">Копировать</button><button class="btn" id="bankDelete">Удалить слот</button><button class="btn" id="hkDrop" hidden>Удалить раскраску сочетания</button></div>
               <div class="row wrap"><label>Слой записи <select id="bankScope" aria-label="Слой записи"></select></label></div>
               <div class="row wrap">
               <label>Подсветка <select id="bankMode">

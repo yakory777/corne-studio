@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {layerProfile,bindingKind,layerPositions,modifierProfile} from '../app/renderer/js/layer-light.js';
+import {layerProfile,bindingKind,layerPositions,modifierProfile,HOTKEYS,hotkeyFromBits} from '../app/renderer/js/layer-light.js';
 import {buildLeds} from '../app/renderer/js/layout.js';
 import {colorAt} from '../app/renderer/js/slot-media.js';
 import {DEFAULT_LAYERS} from '../app/renderer/js/default-keymap.js';
@@ -22,3 +22,12 @@ assert.equal(modifierProfile(0x22,[35]),35);
 assert.equal(modifierProfile(0x11,[33]),undefined);
 assert.equal(modifierProfile(0x55,[32,33]),32);
 console.log('PASS: hotkey starter colors and left/right modifier selection');
+
+assert.equal(HOTKEYS.length,15);
+assert.equal(hotkeyFromBits(9).id,38);
+assert.equal(modifierProfile(0x03,[32,35,38]),38);
+assert.equal(modifierProfile(0x21,[32,35,38]),38);
+assert.equal(modifierProfile(0x03,[32,35]),32);
+assert.equal(modifierProfile(0x01,[38]),undefined);
+assert.equal(modifierProfile(0xff,[32,38,46]),46);
+console.log('PASS: all 15 modifier combinations, bilateral matching and specificity');

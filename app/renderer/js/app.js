@@ -20,9 +20,10 @@ import { initTools } from './tools.js';
 import { DemoDevice, zmkName } from './demo.js';
 import { initDuo } from './duo.js';
 
+import { initComboEditor } from './combos.js';
 import { initLayers, cleanName } from './layer-lab.js';
 import { initPaint, tinted } from './paint.js';
-let palette, paint, layerLab, designer = null;
+let palette, paint, layerLab, comboEditor, designer = null;
 let lastKeyTime = performance.now();
 let sysCache = { cpu: 0, ram: 0 };
 
@@ -532,7 +533,7 @@ function renderLayerTabs() {
 function renderLayers() {
   const km = state.keymap;
   renderLayerTabs();
-  layerLab?.refresh();
+  layerLab?.refresh();comboEditor?.refresh();slotStudio?.refresh();
   designer?.refreshLayers();
   paint?.update();
   applyLabels(kbs.layers, km ? km.cur : 0);
@@ -1446,6 +1447,7 @@ async function init() {
   $('#demoBtn').onclick = startDemo;
 
   layerLab = initLayers({$,get:()=>state.keymap,render:renderLayers,pick,toast,load:loadKeymapText});
+  comboEditor=initComboEditor({$,get:()=>state.keymap,render:renderLayers,mark:()=>layerLab.mark(),renderKeyboard,toast,pick});
   // Слои
   const canReplace=async()=>!state.keymap?.dirty || await pick('Открыть файл без сохранения текущих изменений?', [{label:'Открыть другой файл',value:true}]);
   $('#kmOpen').onclick = async () => {

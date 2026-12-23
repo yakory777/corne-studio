@@ -19,6 +19,7 @@ jobs:
       - run: node tests/startup.mjs
       - run: node tests/bank.mjs
       - run: node tests/layer-light.mjs
+      - run: node tests/combos.mjs
       - run: gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined tests/bank.c -o /tmp/bank && /tmp/bank
       - run: gcc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined tests/builtin.c -o /tmp/builtin && /tmp/builtin
       - run: gcc -std=c11 -Wall -Wextra -Werror tests/receiver.c -o /tmp/receiver && /tmp/receiver
