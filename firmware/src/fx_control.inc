@@ -95,11 +95,18 @@ SETTINGS_STATIC_HANDLER_DEFINE(csfx,"csfx",NULL,fx_load,fx_commit,NULL);
 #endif
 
 static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
-    led_exit_host();
+    static int screen_cursor=-1;
     bool extended = fx.mode >= 4;
     int err = 0;
+#if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
+    if (op==240) {
+        if (value>=BANK_SLOTS || !bank_slots[value].count) return -EINVAL;
+        op=RGB_EFS_CMD;
+        value+=FX_COUNT;
+    }
+#endif
     if (op==RGB_EFF_CMD || op==RGB_EFR_CMD) {
-        value=fx.mode;
+        value=screen_cursor>=0?screen_cursor:fx.mode;
         do {
             value=(value + (op==RGB_EFF_CMD ? 1 : FX_TOTAL-1)) % FX_TOTAL;
 #if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
@@ -111,9 +118,16 @@ static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
     }
     if (op==RGB_EFS_CMD) {
         if (value>=FX_TOTAL) return -EINVAL;
+        screen_cursor=-1;
 #if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
-        if (value>=FX_COUNT && !bank_slots[value-FX_COUNT].count) return -EINVAL;
+        if (value>=FX_COUNT) {
+            int slot=value-FX_COUNT;
+            if (!bank_slots[slot].count) return -EINVAL;
+            if (bank_panels(slot)) return -EIO;
+            if (bank_slots[slot].version&BANK_NO_RGB) { screen_cursor=value; return 0; }
+        }
 #endif
+        led_exit_host();
         fx.mode=value;
         fx.enabled=1;
         fx_phase=0;
@@ -130,6 +144,7 @@ static int fx_command(uint32_t op,uint32_t value,int h,int s,int b) {
             if (err>=0) err=rgb_invoke(RGB_ON_CMD,0);
         }
     } else {
+        led_exit_host();
         switch (op) {
         case RGB_TOG_CMD: fx.enabled=!fx.enabled; break;
         case RGB_ON_CMD: fx.enabled=1; break;

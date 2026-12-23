@@ -21,7 +21,7 @@
     <button class="nav-btn" data-tab="stats"><span>▤</span>Статистика</button>
     <button class="nav-btn" data-tab="firmware"><span>⇩</span>Прошивка</button>
     <button class="nav-btn" data-tab="debug"><span>⚙</span>Дебаг</button>
-    <div class="nav-foot" id="navFoot">v0.9.0</div>
+    <div class="nav-foot" id="navFoot">v0.10.0</div>
   </aside>
 
   <main>
@@ -170,19 +170,59 @@
             <button class="btn" id="pushPaint">Применить с ПК</button>
           </div>
           <div id="paintStatus" class="hint" role="status"></div>
-          <div class="row wrap">
-            <select id="bankSlot" aria-label="Слот в памяти клавиатуры">
-              <option value="0">Слот 1</option><option value="1">Слот 2</option>
-              <option value="2">Слот 3</option><option value="3">Слот 4</option>
-            </select>
-            <select id="bankMode" aria-label="Способ записи">
-              <option value="auto">Авто · цикл или снимок</option><option value="still">Снимок</option>
-            </select>
-            <button class="btn primary" id="bankSave">Записать в клавиатуру</button>
-            <button class="btn" id="bankPlay">Включить слот</button>
-          </div>
-          <div class="hint" id="bankHint"></div>
-          <div class="hint" role="status" id="bankStatus"></div>
+          <section class="slot-studio">
+            <div class="row wrap"><b>Память клавиатуры</b><span id="bankCapacity" class="tag"></span>
+              <span class="grow"></span><button class="btn" id="bankAdd">＋ Добавить слот</button></div>
+            <input id="bankSlot" type="hidden" value="0">
+            <div id="bankCards" class="bank-cards"></div>
+            <div class="row wrap">
+              <input id="bankName" maxlength="36" placeholder="Название на этом ПК" aria-label="Название слота">
+              <button class="btn" id="bankRename">Переименовать</button>
+              <button class="btn" id="bankCopy">Копировать</button>
+              <button class="btn" id="bankDelete">Удалить слот</button>
+            </div>
+            <div class="row wrap">
+              <label>Подсветка <select id="bankMode">
+                <option value="auto">Эффект из предпросмотра</option>
+                <option value="still">Снимок</option>
+                <option value="movie">Своя анимация</option>
+                <option value="none">Не менять · только OLED</option>
+              </select></label>
+              <button class="btn" id="movieCreate">＋ Анимация</button>
+            </div>
+            <div id="movieEdit" hidden>
+              <div class="row wrap">
+                <select id="moviePreset" aria-label="Заготовка"><option value="">Заготовки…</option>
+                  <option value="wave">Бегущая волна</option><option value="ping">Две руки</option>
+                  <option value="pulse">Из центра</option><option value="base">Из эффекта</option></select>
+                <button class="btn" id="movieRun">▶ Смотреть</button>
+                <label>Цикл, с <input type="number" id="movieTime" min="0.4" max="60" step="0.1" value="2"></label>
+                <select id="movieBlend" aria-label="Переход"><option value="smooth">Плавно</option><option value="hold">По кадрам</option></select>
+              </div>
+              <div id="movieFrames" class="bank-cards"></div>
+              <div class="row wrap"><button class="btn" id="movieAdd">＋ Кадр</button><button class="btn" id="movieCopy">Дублировать</button>
+                <button class="btn" id="movieLeft">←</button><button class="btn" id="movieRight">→</button>
+                <button class="btn" id="movieDrop">Удалить кадр</button><button class="btn" id="movieUndo">Отменить</button></div>
+              <div class="hint">Выбери кадр и рисуй на клавишах, зонах и нижних светодиодах. Ластик гасит выбранные точки.</div>
+            </div>
+            <details id="panelFold">
+              <summary>Анимации OLED <span id="panelBadge" class="tag"></span></summary>
+              <div id="slotPanels"></div>
+              <div class="row wrap"><button class="btn" id="stopPanels">Остановить OLED на платах</button>
+                <span class="muted">8 кадров · 64 × 16 · монохром</span></div>
+            </details>
+            <div class="row wrap">
+              <button class="btn primary" id="bankSave">Записать в клавиатуру</button>
+              <button class="btn" id="bankPlay">Включить слот</button>
+              <button class="btn" id="librarySave">В библиотеку ПК</button>
+            </div>
+            <details><summary>Библиотека ПК <span class="tag" id="librarySize"></span></summary>
+              <div id="libraryCards" class="bank-cards"></div>
+              <button class="btn" id="libraryDelete" disabled>Удалить из библиотеки</button>
+            </details>
+            <div class="hint" id="bankHint"></div>
+            <div class="hint" role="status" id="bankStatus"></div>
+          </section>
           <div id="lightKb" class="kb-wrap"></div>
           <div class="row wrap"><label class="check"><input id="paintOn" type="checkbox">Цвет по клавишам</label>
           <select id="paintScope"></select><span id="paintCount" class="tag"></span></div>
@@ -194,7 +234,7 @@
           <div class="row wrap"><span class="muted">Снизу</span><div id="underPaint"></div></div>
           <div class="row"><b>Палитры</b><span class="grow"></span><select id="paintPattern"><option value="horizontal">Градиент</option><option value="sides">Половины</option><option value="rows">Ряды</option><option value="pulse">Чередование</option></select></div>
           <div id="paints"></div>
-          <div class="row wrap"><input type="color" id="paint1" value="#0025ee" title="Первый цвет"><input type="color" id="paint2" value="#b213ff" title="Второй цвет"><input type="color" id="paint3" value="#ff7a00" title="Третий цвет"><button class="btn" id="paintCustom">Своя палитра</button></div><p class="hint">Нажмите на клавишу или зону, чтобы окрасить её. Ластик открывает нижний цвет. Сохраните результат как свой режим. Для работы нужен запущенный Corne Studio.</p>
+          <div class="row wrap"><input type="color" id="paint1" value="#0025ee" title="Первый цвет"><input type="color" id="paint2" value="#b213ff" title="Второй цвет"><input type="color" id="paint3" value="#ff7a00" title="Третий цвет"><button class="btn" id="paintCustom">Своя палитра</button></div><p class="hint">Нажмите на клавишу или зону, чтобы окрасить её. Ластик открывает нижний цвет. Сохраните результат в слот для работы без компьютера.</p>
         </div>
       </div>
       <div class="card">

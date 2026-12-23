@@ -113,5 +113,5 @@ export function initDuo(ctx){
   };
   $('#bothOff').onclick=()=>{designs.forEach(d=>d.stop());refresh();};
   refresh();setInterval(()=>{if(ctx.currentTab()==='screen')refresh();},900);
-  return {...designs[0],refreshLayers:()=>designs.forEach(d=>d.refreshLayers()),trigger:n=>designs.forEach(d=>d.trigger(n)),resend:()=>{resetDelivery();designs.forEach(d=>d.resend());refresh();}};
+  return {...designs[0],disableSide:i=>designs[i].disable(),refreshLayers:()=>designs.forEach(d=>d.refreshLayers()),trigger:n=>designs.forEach(d=>d.trigger(n)),resend:()=>{resetDelivery();designs.forEach(d=>d.resend());refresh();}};
 }

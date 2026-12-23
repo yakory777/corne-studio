@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { initSlots } from '../app/renderer/js/slot-studio.js';
 import * as bank from '../app/renderer/js/bank.js';
 import * as layout from '../app/renderer/js/layout.js';
 import * as effects from '../app/renderer/js/effects.js';
@@ -35,7 +36,7 @@ const cs={
 const commands=[];
 let reachedAutoConnect=false;
 const context={
-  audio:null,...bank,...layout,...effects,...hotkeys,DEFAULT_LAYERS,fxNames,buildGallery,initPalette,initPaint,
+  initSlots,audio:null,...bank,...layout,...effects,...hotkeys,DEFAULT_LAYERS,fxNames,buildGallery,initPalette,initPaint,
   document,window:{cs,addEventListener:noop},performance,structuredClone,Option,
   navigator:{serial:{addEventListener:noop,getPorts:async()=>{reachedAutoConnect=true;return []}}},
   Link:class extends EventTarget {connected=true;write(){} async request(c){commands.push(c);return 'OK RGB'}},
@@ -76,3 +77,42 @@ await ids.get('#bankSave').onclick();
 assert.match(ids.get('#bankStatus').textContent,/не подтвердила/);
 assert.equal(ids.get('#bankSave').disabled,false);
 console.log('PASS: save, play and missing peripheral acknowledgement in application UI');
+
+const oledCommands=[];
+context.track=c=>oledCommands.push(c);
+runInNewContext(`
+state.info={side:'left',fw:'0.8.0',bank:Array(16).fill(-1).join(','),bmeta:'000000'.repeat(16)};
+link.request=async cmd=>{track(cmd);return cmd.startsWith('BANK SAVE')?'OK BANK SAVE 0 1234':'OK BANK';};
+refreshBank();
+`,context);
+const press=q=>ids.get('#'+q).onclick();
+const mode=ids.get('#bankMode');
+mode.value='none';mode.onchange();
+const panel=ids.get('#slotPanels').children[1].children[2];
+panel.value='wave';panel.onchange();
+await press('bankSave');
+assert.equal(oledCommands[0],'BANK FRAME 0 '+'0'.repeat(324));
+assert.equal(oledCommands.at(-1),'BANK SAVE 0 255 1000 1 0 6');
+assert.ok(!oledCommands.some(s=>s.startsWith('LED ')));
+runInNewContext("state.info.bank='255,'+Array(15).fill(-1).join(',');state.info.bmeta='611234'+'000000'.repeat(15);refreshBank()",context);
+await press('bankPlay');
+assert.equal(oledCommands.at(-1),'BANK PLAY 0');
+assert.ok(!oledCommands.includes('LED FW'));
+await press('librarySave');
+assert.equal(ids.get('#librarySize').textContent,'1');
+await press('bankCopy');
+assert.equal(ids.get('#bankSlot').value,'1');
+await press('movieCreate');
+await press('movieCopy');
+assert.equal(ids.get('#movieFrames').children.length,2);
+ids.get('#moviePreset').onchange({target:{value:'pulse'}});
+assert.equal(ids.get('#movieFrames').children.length,8);
+await press('bankSave');
+assert.equal(oledCommands.at(-1),'BANK SAVE 1 255 1600 8 0 2');
+assert.equal(oledCommands.filter(s=>s==='LED FW').length,1);
+globalThis.window=context.window;
+context.window.confirm=()=>true;
+ids.get('#bankSlot').value='0';
+await press('bankDelete');
+assert.equal(oledCommands.at(-1),'BANK DELETE 0');
+console.log('PASS: independent OLED-only mode, saved copy, timeline editing, combined save and delete');

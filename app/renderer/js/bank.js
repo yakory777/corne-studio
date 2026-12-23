@@ -4,7 +4,7 @@ import { encodeFrame } from './split-rgb.js';
 
 export function readSlots(info) {
   const values=info.bank?.split(',') ?? [];
-  if(values.length!==4 || !values.every(v=>/^(?:-1|255|[0-9]|[12][0-9]|3[01])$/.test(v))) return null;
+  if(![4,16].includes(values.length) || !values.every(v=>/^(?:-1|255|[0-9]|[12][0-9]|3[01])$/.test(v))) return null;
   return values.map(Number);
 }
 
@@ -32,19 +32,40 @@ export function captureBank({id,params,leds,main,cal,context,scope,mode,now}) {
   return {frames,period,layer};
 }
 
-export async function writeBank(link,slot,{frames,period,layer},progress) {
-  if(!Number.isInteger(slot)||slot<0||slot>=4||![1,8].includes(frames.length)||
+export function slotMeta(info,index) {
+  const part=info.bmeta?.slice(index*6,index*6+6);
+  if(!/^[0-7][0-8][0-9a-f]{4}$/i.test(part||''))return null;
+  return {mask:+part[0],count:+part[1],crc:part.slice(2)};
+}
+
+export async function writeBank(link,slot,{frames,period,layer,hold=false,panels=[],only=false},progress,capacity=4) {
+  const mask=(panels[0]?1:0)+(panels[1]?2:0)+(only?4:0);
+  if((capacity===4&&(mask||hold||![1,8].includes(frames.length)))||mask===4)
+    throw Error('Для этого профиля обновите обе платы до 0.8.0');
+  if(panels.length>2 || panels.some(p=>p&&(!Number.isInteger(p.period)||p.period<400||p.period>60000||
+      p.frames.length!==8||!p.frames.every(f=>/^[0-9a-f]{256}$/i.test(f)))))throw Error('Проверьте кадры OLED');
+  if(!Number.isInteger(slot)||slot<0||slot>=capacity||![4,16].includes(capacity)||frames.length<1||frames.length>8||
       !frames.every(f=>/^[0-9a-f]{324}$/i.test(f))||!Number.isInteger(period)||period<400||period>60000||
       !Number.isInteger(layer)||(layer!==255&&(layer<0||layer>31)))throw Error('Некорректный профиль');
   for(const [i,frame] of frames.entries()) {
     progress('Передаю кадр '+(i+1)+' из '+frames.length+'…');
     await link.request('BANK FRAME '+i+' '+frame);
   }
+  for(const [side,p] of panels.entries())if(p) {
+    for(const [i,frame] of p.frames.entries()){
+      progress('OLED '+(side+1)+' · кадр '+(i+1)+' из 8');
+      await link.request(['BANK OLED',side,i,p.period,frame].join(' '));
+    }
+  }
   progress('Записываю на обе платы. Дождитесь подтверждения…');
-  await link.request(['BANK SAVE',slot,layer,period,frames.length].join(' '),'OK BANK SAVE '+slot,20000);
+  const cmd=['BANK SAVE',slot,layer,period,frames.length];
+  if(hold||mask)cmd.push(+hold,mask);
+  const ack=await link.request(cmd.join(' '),'OK BANK SAVE '+slot,20000);
+  return ack?.split(' ')[4];
 }
 
 export const bankErrors={
+  'ERR BANK active':'В этом слоте сейчас работает подсветка. Для отдельной анимации OLED выберите другой слот.',
   'ERR BANK peer':'Вторая плата не подтвердила запись. Проверьте питание и версию прошивки на обеих платах. Повторите запись в тот же слот.',
   'ERR BANK main':'Вторая плата записала профиль, главная не смогла его сохранить. Повторите запись в тот же слот.',
   'ERR BANK selection':'Профиль записан, но выбор режима не сохранился. Попробуйте «Включить слот».',

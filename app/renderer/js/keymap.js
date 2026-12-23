@@ -125,7 +125,7 @@ export function keyLabel(binding, layers = []) {
       if (a1 === 'BT_SEL') return `BT${+a2 + 1}`;
       if (a1 === 'BT_CLR') return 'BT clr';
       return a1.replace('BT_', 'BT ');
-    case 'csrgb': case 'rgb_ug': return { RGB_TOG: 'RGB⏻', RGB_EFF: 'RGB»', RGB_EFR: 'RGB«', RGB_BRI: '☀+', RGB_BRD: '☀−', RGB_HUI: 'Hue+', RGB_HUD: 'Hue−', RGB_SAI: 'Sat+', RGB_SAD: 'Sat−', RGB_SPI: 'Spd+', RGB_SPD: 'Spd−', RGB_ON: 'RGB on', RGB_OFF: 'RGB off' }[a1] || 'RGB';
+    case 'csrgb': case 'rgb_ug': if(a1==='240')return 'Слот '+(+a2+1); return { RGB_TOG: 'RGB⏻', RGB_EFF: 'RGB»', RGB_EFR: 'RGB«', RGB_BRI: '☀+', RGB_BRD: '☀−', RGB_HUI: 'Hue+', RGB_HUD: 'Hue−', RGB_SAI: 'Sat+', RGB_SAD: 'Sat−', RGB_SPI: 'Spd+', RGB_SPD: 'Spd−', RGB_ON: 'RGB on', RGB_OFF: 'RGB off' }[a1] || 'RGB';
     case 'bootloader': return 'BOOT';
     case 'sys_reset': return 'Reset';
     case 'studio_unlock': return 'Studio';

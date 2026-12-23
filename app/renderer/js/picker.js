@@ -28,6 +28,7 @@ export const CATEGORIES = [
     id: 'rgb', name: 'Подсветка',
     items: () => ['RGB_TOG', 'RGB_ON', 'RGB_OFF', 'RGB_EFF', 'RGB_EFR', 'RGB_HUI', 'RGB_HUD', 'RGB_SAI', 'RGB_SAD', 'RGB_BRI', 'RGB_BRD', 'RGB_SPI', 'RGB_SPD'].map((c) => `&csrgb ${c}`),
   },
+  { id: 'slots', name: 'Слоты', items: () => Array.from({length:16},(_,i)=>'&csrgb 240 '+i) },
   { id: 'snip', name: 'Сниппеты', items: () => Array.from({ length: 12 }, (_, i) => `&kp F${13 + i}`) },
   { id: 'special', name: 'Особые', items: () => ['&trans', '&none', '&caps_word', '&key_repeat'] },
 ];

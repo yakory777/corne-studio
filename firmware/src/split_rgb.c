@@ -205,6 +205,7 @@ static bool send_request(struct bt_conn *peer, const uint8_t *data, uint16_t len
 }
 
 #include "bank_tx.inc"
+#include "bank_movie.inc"
 static void transmit(void *a, void *b, void *c) {
     struct bt_conn *peer = NULL;
     uint8_t seq = 0;
@@ -239,6 +240,11 @@ static void transmit(void *a, void *b, void *c) {
         if (uploading) {
             finish_upload(transfer_slot(peer,++seq));
             k_sem_give(&pending);
+            continue;
+        }
+        if (atomic_cas(&movie_sync,1,0)) {
+            movie_send(peer);
+            if (!idle) k_sem_give(&pending);
             continue;
         }
         if (idle) { panel_step(peer); continue; }
@@ -277,6 +283,7 @@ K_THREAD_DEFINE(rgb_sender, 1792, transmit, NULL, NULL, NULL, K_LOWEST_APPLICATI
 
 #else
 #include "bank_rx.inc"
+#include "bank_movie.inc"
 static struct rgb_assembly assembly;
 static int64_t last_frame;
 static bool hosting, was_on;
@@ -358,6 +365,10 @@ static ssize_t receive_frame(struct bt_conn *conn, const struct bt_gatt_attr *at
     if (len>=2 && ((const uint8_t *)buf)[1]==OLED_MARK) return panel_receive(buf,len);
 #endif
     const uint8_t *p = buf;
+    if (len==6 && p[1]==BANK_MOVIE && (p[2]<BANK_SLOTS || p[2]==BANK_ALL)) {
+        movie_received(p);
+        return len;
+    }
     if (len>=2 && (p[1]==BANK_DATA || p[1]==BANK_CHECK)) return bank_receive(p,len);
     k_spinlock_key_t key = k_spin_lock(&lock);
     bool builtin = len >= 2 && p[1] == RGB_EFFECT;

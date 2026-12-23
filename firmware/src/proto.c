@@ -50,9 +50,10 @@
 
 LOG_MODULE_REGISTER(corne_tool, CONFIG_ZMK_LOG_LEVEL);
 
-#define CT_VERSION "0.7.0"
+#define CT_VERSION "0.8.0"
 #if CT_IS_CENTRAL && IS_ENABLED(CONFIG_ZMK_SPLIT) && IS_ENABLED(CONFIG_BT) && IS_ENABLED(CONFIG_ZMK_RGB_UNDERGLOW)
 #include "split_rgb.h"
+#include "bank.h"
 #include "oled_wire.h"
 #define CT_SPLIT_RGB 1
 #else
@@ -120,7 +121,7 @@ static void ct_send(const char *s, size_t len) {
 }
 
 static void ct_printf(const char *fmt, ...) {
-    char buf[416];
+    char buf[608];
     va_list ap;
     va_start(ap, fmt);
     int n = vsnprintf(buf, sizeof(buf) - 1, fmt, ap);
@@ -386,9 +387,8 @@ static int rgb_invoke(uint32_t cmd, uint32_t param) {
 #include "fx_control.inc"
 #if CT_SPLIT_RGB && IS_ENABLED(CONFIG_SETTINGS)
 #include "bank_control.inc"
-#define BANK_INFO_FMT "bank=%d,%d,%d,%d slot=%d "
-#define BANK_LAYER(i) (bank_slots[i].count?(int)bank_slots[i].layer:-1)
-#define BANK_INFO_ARGS BANK_LAYER(0),BANK_LAYER(1),BANK_LAYER(2),BANK_LAYER(3),bank_current(),
+#define BANK_INFO_FMT "bank=%s slot=%d "
+#define BANK_INFO_ARGS bank_list(),bank_current(),
 #else
 #define BANK_INFO_FMT ""
 #define BANK_INFO_ARGS
@@ -501,11 +501,17 @@ static const char *cmd_disp(char *args) {
             }
             bits[i] = (uint8_t)(hi * 16 + lo);
         }
+#if CT_SPLIT_RGB
+        bank_pause_screen(true);
+#endif
         ct_display_set_image(bits);
         return ""; /* кадры идут потоком — без ответа */
     }
     if (!strcmp(sub, "MODE")) {
         char *v = next_tok(&args);
+#if CT_SPLIT_RGB
+        bank_pause_screen(v && !strcmp(v,"IMG"));
+#endif
         ct_display_set_mode(v && !strcmp(v, "IMG"));
         return NULL;
     }

@@ -43,3 +43,51 @@ assert.equal(link.waiters.length,0);
 await assert.rejects(writeBank(link,2,{...data,frames:data.frames.slice(0,7)},()=>{}));
 assert.equal(sent.length,18);
 console.log('PASS: offline slots, both main sides, capture, layer colors, ACK and failure');
+
+const {slotMeta}=await import('../app/renderer/js/bank.js');
+const {clipPreset,blank,paintMovie,frameColors,panelPreset,toDevice}=await import('../app/renderer/js/slot-media.js');
+const {keyLabel}=await import('../app/renderer/js/keymap.js');
+const slots=Array(16).fill(-1);slots[15]=255;
+assert.deepEqual(readSlots({bank:slots.join(',')}),slots);
+assert.deepEqual(slotMeta({bmeta:'000000'.repeat(15)+'71beef'},15),{count:1,mask:7,crc:'beef'});
+assert.equal(keyLabel('&csrgb 240 15'),'Слот 16');
+const f=paintMovie(blank,{L0:'#ff0000',R0:'#00ff00'});
+const anim={frames:[blank,f],layer:255,period:1000,panels:[panelPreset('scan'),panelPreset('wave')]};
+assert.equal(new Set(clipPreset('wave',base.leds).frames).size,8);
+const led=[{half:'L',index:0}];
+assert.deepEqual(frameColors(anim,led,250),[[128,0,0]]);
+assert.deepEqual(frameColors({...anim,hold:true},led,250),[[0,0,0]]);
+const wire=toDevice(anim,base.leds,'R');
+assert.equal(wire.frames[1].slice(0,6),'00ff00');
+assert.equal(wire.panels[0],anim.panels[1]);
+const log=[];
+const device={request:async c=>{log.push(c);return 'OK BANK SAVE 15 beef';}};
+assert.equal(await writeBank(device,15,wire,()=>{},16),'beef');
+assert.equal(log.length,19);
+assert.match(log[2],/^BANK OLED 0 0 1200 [0-9a-f]{256}$/);
+assert.equal(log.at(-1),'BANK SAVE 15 255 1000 2 0 3');
+await writeBank(device,15,{...wire,only:true,frames:[blank],panels:[null,wire.panels[1]]},()=>{},16);
+assert.equal(log.at(-1),'BANK SAVE 15 255 1000 1 0 6');
+await assert.rejects(writeBank(device,15,wire,()=>{},4));
+console.log('PASS: 16 slots, independent OLED, both roles, animated keys and direct bindings');
+
+const {decodePanel}=await import('../app/renderer/js/slot-media.js');
+const decoded=[];let closed=0;
+globalThis.document={createElement:()=>({getContext:()=>({
+  drawImage(){},fillRect(){},getImageData(){return {data:new Uint8Array(64*16*4).fill(decoded.at(-1)%4?255:0)};}
+})})};
+globalThis.ImageDecoder=class {
+  tracks={ready:Promise.resolve(),selectedTrack:{frameCount:16}};
+  async decode({frameIndex}){
+    decoded.push(frameIndex);
+    return {image:{duration:100000,displayWidth:128,displayHeight:32,close(){closed++;}}};
+  }
+  close(){closed++;}
+};
+const movie=await decodePanel({size:100,type:'image/gif',arrayBuffer:async()=>new ArrayBuffer(100)});
+assert.deepEqual(decoded,[0,2,4,6,8,10,12,14]);
+assert.equal(movie.period,1600);
+assert.equal(movie.frames[0],'0'.repeat(256));
+assert.equal(movie.frames[1],'f'.repeat(256));
+assert.equal(closed,9);
+console.log('PASS: mocked GIF decoder, frame sampling, bit packing and resource cleanup');

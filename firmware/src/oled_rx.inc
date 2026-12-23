@@ -9,6 +9,7 @@ static void panel_update(struct k_work *work) {
     if (!reset) memcpy(panel_front,panel_back,OLED_SIZE);
     k_spin_unlock(&lock,key);
     static int previous=-1;
+    bank_pause_screen(!reset);
     if (reset) {
         previous=-1;
         ct_display_set_mode(false);

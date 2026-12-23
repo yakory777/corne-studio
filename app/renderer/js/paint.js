@@ -18,7 +18,7 @@ export function tinted(l,t,c,p,layer,pressed){
   const blend=cfg.motion==='breathe'?0.55+0.45*Math.sin(t*3*p.speed+l.x*.45):cfg.motion==='blend'?0.6:1;
   return mix(c,color.map(v=>v*k),blend);
 }
-export function initPaint({$,kb,leds,params,save,layers,labels,active}){
+export function initPaint({$,kb,leds,params,save,layers,labels,active,movie}){
   let history=[], last, scope='all';
   const cfg=()=>params().paint??={enabled:false,maps:{},motion:'fixed'};
   function update(){
@@ -36,6 +36,12 @@ export function initPaint({$,kb,leds,params,save,layers,labels,active}){
     $('#paintCount').textContent=Object.keys(cfg().maps[scope]||{}).length+' / 54';
   }
   function change(fn){
+    if(movie?.()){
+      const map={};
+      fn(map);
+      movie().paint(map);
+      return;
+    }
     history.push(structuredClone(cfg()));if(history.length>30)history.shift();
     const map=cfg().maps[scope]??={};
     fn(map);cfg().enabled=true;update();save();
@@ -49,14 +55,14 @@ export function initPaint({$,kb,leds,params,save,layers,labels,active}){
     b.onclick=()=>paint([l]);underButtons.push([b,channel(l)]);$('#underPaint').append(b);
   }
   const paint=ls=>change(map=>ls.forEach(l=>{
-    if($('#erase').checked)delete map[channel(l)];else map[channel(l)]=brush.value;
+    if($('#erase').checked&&movie?.())map[channel(l)]='#000000';else if($('#erase').checked)delete map[channel(l)];else map[channel(l)]=brush.value;
   }));
   kb.onKeyClick(pos=>paint(leds.filter(l=>l.pos===pos)));
   $('#paintMotion').onchange=e=>{cfg().motion=e.target.value;save();};
   $('#paintScope').onchange=e=>{scope=e.target.value;update();};
   $('#paintOn').onchange=e=>{cfg().enabled=e.target.checked;save();};
   $('#paintUndo').onclick=()=>{if(history.length){params().paint=history.pop();update();save();}};
-  $('#paintClear').onclick=()=>change(map=>Object.keys(map).forEach(k=>delete map[k]));
+  $('#paintClear').onclick=()=>movie?.()?movie().clear():change(map=>Object.keys(map).forEach(k=>delete map[k]));
   const zones={'Все':()=>true,'Левая':l=>l.half==='L','Правая':l=>l.half==='R','WASD':l=>[2,13,14,15].includes(l.pos),'Большие пальцы':l=>l.pos>=36,'Контур':l=>l.under,'Буквы':l=>!l.under&&l.pos<36&&l.pos%12!==0&&l.pos%12!==11};
   for(const [name,fn] of Object.entries(zones)){
     const b=document.createElement('button');b.textContent=name;b.className='btn';b.onclick=()=>paint(leds.filter(fn));$('#zones').append(b);
@@ -79,5 +85,5 @@ export function initPaint({$,kb,leds,params,save,layers,labels,active}){
   }
   brush.oninput=()=>$('#erase').checked=false;
   update();
-  return {update,scope:()=>scope==='all'?active():+scope};
+  return {update,setScope:v=>{scope=v===255?'all':String(v);update();},scope:()=>scope==='all'?active():+scope};
 }
